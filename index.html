@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="长治学院法律系辩论赛互动大屏，支持 Excel 名单导入、现场抽奖、中奖名单展示与题库展示。"
+    />
+    <meta name="theme-color" content="#071a32" />
+    <title>辩论赛互动大屏｜长治学院法律系</title>
+    <link rel="icon" href="assets/emblem.jpg" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell" id="appShell">
+      <div class="background-image" aria-hidden="true"></div>
+      <div class="background-overlay" aria-hidden="true"></div>
+      <canvas class="confetti-canvas" id="confettiCanvas" aria-hidden="true"></canvas>
+
+      <header class="topbar">
+        <div class="brand">
+          <div class="emblem-wrap">
+            <img class="emblem" src="assets/emblem.jpg" alt="长治学院法律系系徽" />
+          </div>
+          <div class="brand-copy">
+            <p class="brand-kicker">长治学院法律系 <span>CZU LAW SCHOOL</span></p>
+            <h1>辩论赛互动大屏</h1>
+          </div>
+        </div>
+
+        <div class="event-chip" aria-label="活动模式">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>现场大屏</span>
+          <span class="event-divider" aria-hidden="true"></span>
+          <span id="eventPhase">等待抽奖</span>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="clock" aria-label="当前时间">
+            <span id="clockDate">--</span>
+            <strong id="clockTime">--:--</strong>
+          </div>
+          <button class="icon-button" id="fullscreenButton" type="button" aria-label="进入全屏" title="全屏显示">
+            <i data-lucide="maximize-2"></i>
+          </button>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="side-panel participant-panel" aria-labelledby="participantTitle">
+          <header class="panel-header">
+            <div>
+              <p class="panel-kicker">PARTICIPANTS</p>
+              <h2 id="participantTitle">参与名单</h2>
+            </div>
+            <span class="count-pill"><strong id="participantCount">0</strong> 人</span>
+          </header>
+
+          <div class="panel-meta">
+            <span><i data-lucide="users-round"></i><span id="dataSourceLabel">示例名单</span></span>
+            <span class="meta-status"><span class="status-dot"></span>实时滚动</span>
+          </div>
+
+          <div class="scroll-window" id="participantScroll" aria-label="参与名单滚动展示">
+            <div class="scroll-track" id="participantTrack"></div>
+          </div>
+
+          <footer class="panel-footer">
+            <button class="action-button primary" id="importButton" type="button">
+              <i data-lucide="file-up"></i>
+              <span>导入名单</span>
+            </button>
+            <button class="icon-button subtle" id="templateButton" type="button" aria-label="下载 Excel 模板" title="下载 Excel 模板">
+              <i data-lucide="file-down"></i>
+            </button>
+            <button class="icon-button subtle danger" id="clearParticipantsButton" type="button" aria-label="清空全部名单" title="清空全部名单">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </footer>
+        </section>
+
+        <section class="stage-panel" aria-labelledby="stageTitle">
+          <div class="stage-corners" aria-hidden="true"></div>
+          <header class="stage-header">
+            <div class="phase-track" id="lotteryPhaseTrack" aria-label="抽奖步骤">
+              <span class="phase-step active" data-step="ready"><b>01</b> 就绪</span>
+              <span class="phase-line" aria-hidden="true"></span>
+              <span class="phase-step" data-step="draw"><b>02</b> 抽取</span>
+              <span class="phase-line" aria-hidden="true"></span>
+              <span class="phase-step" data-step="result"><b>03</b> 揭晓</span>
+            </div>
+            <div class="center-view-switch" role="tablist" aria-label="中间区域切换">
+              <button class="center-view-button active" id="lotteryViewButton" type="button" role="tab" aria-selected="true">
+                <i data-lucide="trophy"></i>
+                <span>抽奖</span>
+              </button>
+              <button class="center-view-button" id="questionsViewButton" type="button" role="tab" aria-selected="false">
+                <i data-lucide="book-open"></i>
+                <span>题目</span>
+              </button>
+            </div>
+            <div class="round-chip" id="stageRoundChip">第 <strong id="roundNumber">01</strong> 轮</div>
+            <div class="question-header-meta" id="questionHeaderMeta" hidden>
+              题库 <strong id="questionBankCountHeader">0</strong> 题
+            </div>
+          </header>
+
+          <div class="stage-body" id="stageBody" aria-live="polite"></div>
+
+          <footer class="stage-footer" id="lotteryFooter">
+            <div class="stat-block">
+              <span>未中奖</span>
+              <strong id="eligibleCount">0</strong>
+            </div>
+            <div class="stat-rule" aria-hidden="true"></div>
+            <div class="stat-block">
+              <span>已中奖</span>
+              <strong id="winnerCount">0</strong>
+            </div>
+          </footer>
+
+          <footer class="question-footer" id="questionFooter" hidden>
+            <button class="question-nav-button" id="questionPrevButton" type="button">
+              <i data-lucide="arrow-left"></i>
+              <span>上一题</span>
+            </button>
+            <div class="question-footer-center">
+              <span class="question-counter" id="questionCounter">01 / 00</span>
+              <button class="answer-toggle-button" id="questionRevealButton" type="button">
+                <i data-lucide="eye"></i>
+                <span>显示答案</span>
+              </button>
+            </div>
+            <button class="question-nav-button" id="questionNextButton" type="button">
+              <span>下一题</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </footer>
+        </section>
+
+        <section class="side-panel winner-panel" aria-labelledby="winnerTitle">
+          <header class="panel-header">
+            <div>
+              <p class="panel-kicker">WINNERS</p>
+              <h2 id="winnerTitle">中奖名单</h2>
+            </div>
+            <span class="count-pill gold"><strong id="winnerPanelCount">0</strong> 人</span>
+          </header>
+
+          <div class="panel-meta">
+            <span><i data-lucide="trophy"></i>高光时刻</span>
+            <span class="meta-status gold"><span class="status-dot"></span>滚动播放</span>
+          </div>
+
+          <div class="scroll-window winner-scroll" id="winnerScroll" aria-label="中奖名单滚动展示">
+            <div class="scroll-track" id="winnerTrack"></div>
+          </div>
+
+          <footer class="panel-footer">
+            <button class="action-button" id="exportButton" type="button">
+              <i data-lucide="download"></i>
+              <span>导出中奖名单</span>
+            </button>
+            <button class="icon-button subtle danger" id="clearWinnersButton" type="button" aria-label="清空中奖名单" title="清空中奖名单">
+              <i data-lucide="rotate-ccw"></i>
+            </button>
+          </footer>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <span><i data-lucide="shield-check"></i>名单仅保存在当前浏览器，不会上传服务器</span>
+        <span class="footer-center">LONGZHANG · CZU LAW SCHOOL</span>
+        <span id="saveStatus"><i data-lucide="database"></i>数据已就绪</span>
+      </footer>
+
+      <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+        <div class="drop-message">
+          <i data-lucide="file-spreadsheet"></i>
+          <strong>释放文件即可导入名单</strong>
+          <span>支持 .xlsx、.xls、.csv</span>
+        </div>
+      </div>
+
+      <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+      <input
+        id="fileInput"
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        multiple="false"
+        hidden
+      />
+      <input
+        id="questionFileInput"
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        multiple="false"
+        hidden
+      />
+
+      <dialog class="confirm-dialog" id="confirmDialog">
+        <div class="dialog-mark"><i data-lucide="rotate-ccw"></i></div>
+        <h2 id="confirmTitle">确认操作</h2>
+        <p id="confirmMessage"></p>
+        <div class="dialog-actions">
+          <button class="action-button ghost" id="confirmCancel" type="button">取消</button>
+          <button class="action-button danger-solid" id="confirmAccept" type="button">确认</button>
+        </div>
+      </dialog>
+    </div>
+
+    <script src="vendor/xlsx.full.min.js"></script>
+    <script src="vendor/lucide.min.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
