@@ -1,0 +1,8 @@
+node_modules/
+.npm-cache/
+.edge-profile*/
+*.lnk
+/背景.png
+.DS_Store
+Thumbs.db
+*.log
