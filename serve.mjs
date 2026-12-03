@@ -1,6 +1,6 @@
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 
 const root = resolve(process.cwd());
 const port = Number(process.env.PORT || 4173);
@@ -25,7 +25,7 @@ const server = createServer((request, response) => {
     const relativePath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const filePath = normalize(join(root, relativePath));
 
-    if (!filePath.startsWith(root)) {
+    if (filePath !== root && !filePath.startsWith(root + sep)) {
       response.writeHead(403).end("Forbidden");
       return;
     }
@@ -45,6 +45,6 @@ const server = createServer((request, response) => {
   }
 });
 
-server.listen(port, "127.0.0.1", () => {
+server.listen(port, "0.0.0.0", () => {
   console.log(`Debate lottery screen: http://127.0.0.1:${port}`);
 });
