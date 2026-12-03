@@ -119,49 +119,58 @@ create or replace function public.debate_save_settings(
 returns void
 language plpgsql security definer set search_path = public
 as $$
-declare
-  item jsonb;
-  idx integer := 1;
-  opt jsonb;
-  letter text;
-  answer text;
 begin
   if not public.is_debate_admin() then raise exception 'ADMIN_REQUIRED'; end if;
   if p_question_count not between 1 and 3 then raise exception 'QUESTION_COUNT_INVALID'; end if;
   if p_time_limit not between 1 and 180 then raise exception 'TIME_LIMIT_INVALID'; end if;
-  if jsonb_typeof(p_questions) <> 'array' or jsonb_array_length(p_questions) <> p_question_count then
+  if coalesce(jsonb_typeof(p_questions), '') <> 'array'
+     or case when jsonb_typeof(p_questions) = 'array'
+             then jsonb_array_length(p_questions) else -1 end <> p_question_count then
     raise exception 'QUESTIONS_COUNT_MISMATCH';
   end if;
   perform 1 from public.debate_events where id = 1 and status = 'draft' for update;
   if not found then raise exception 'EVENT_NOT_DRAFT'; end if;
 
-  for item in select value from jsonb_array_elements(p_questions) loop
-    if coalesce(btrim(item->>'prompt'), '') = '' then raise exception 'PROMPT_REQUIRED'; end if;
-    if jsonb_typeof(item->'options') <> 'array' or jsonb_array_length(item->'options') < 2
-       or jsonb_array_length(item->'options') > 6 then
-      raise exception 'OPTIONS_INVALID';
-    end if;
-    answer := upper(coalesce(item->>'answer', ''));
-    for opt in select value from jsonb_array_elements(item->'options') loop
-      letter := upper(coalesce(opt->>'letter', ''));
-      if letter not in ('A','B','C','D','E','F') or coalesce(btrim(opt->>'text'), '') = '' then
-        raise exception 'OPTION_INVALID';
-      end if;
-    end loop;
-    if answer not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
-    if not exists (
-      select 1 from jsonb_array_elements(item->'options') opt
-      where upper(coalesce(opt->>'letter', '')) = answer
-    ) then raise exception 'ANSWER_INVALID'; end if;
-    if (select count(distinct upper(opt->>'letter')) from jsonb_array_elements(item->'options') opt)
-       <> jsonb_array_length(item->'options') then raise exception 'OPTION_INVALID'; end if;
-    idx := idx + 1;
-  end loop;
+  if exists (
+    select 1 from jsonb_array_elements(p_questions) as q(value)
+    where coalesce(btrim(q.value->>'prompt'), '') = ''
+  ) then raise exception 'PROMPT_REQUIRED'; end if;
+
+  if exists (
+    select 1 from jsonb_array_elements(p_questions) as q(value)
+    where coalesce(jsonb_typeof(q.value->'options'), '') <> 'array'
+       or case when jsonb_typeof(q.value->'options') = 'array'
+               then jsonb_array_length(q.value->'options') else 0 end not between 2 and 6
+  ) then raise exception 'OPTIONS_INVALID'; end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_questions) as q(value)
+    cross join lateral jsonb_array_elements(q.value->'options') as o(value)
+    where upper(coalesce(o.value->>'letter', '')) not in ('A','B','C','D','E','F')
+       or coalesce(btrim(o.value->>'text'), '') = ''
+  ) then raise exception 'OPTION_INVALID'; end if;
+
+  if exists (
+    select 1 from jsonb_array_elements(p_questions) as q(value)
+    where upper(coalesce(q.value->>'answer', '')) not in ('A','B','C','D','E','F')
+       or not exists (
+            select 1 from jsonb_array_elements(q.value->'options') as o(value)
+            where upper(coalesce(o.value->>'letter', '')) = upper(coalesce(q.value->>'answer', ''))
+       )
+  ) then raise exception 'ANSWER_INVALID'; end if;
+
+  if exists (
+    select 1 from jsonb_array_elements(p_questions) as q(value)
+    where (select count(distinct upper(o.value->>'letter'))
+           from jsonb_array_elements(q.value->'options') as o(value))
+          <> jsonb_array_length(q.value->'options')
+  ) then raise exception 'OPTION_INVALID'; end if;
 
   delete from public.debate_questions where event_id = 1;
   insert into public.debate_questions(event_id, position, prompt, options, answer)
-  select 1, ordinality, value->>'prompt', value->'options', upper(value->>'answer')
-  from jsonb_array_elements(p_questions) with ordinality;
+  select 1, q.ordinality::integer, q.value->>'prompt', q.value->'options', upper(q.value->>'answer')
+  from jsonb_array_elements(p_questions) with ordinality as q(value, ordinality);
   update public.debate_events
   set question_count = p_question_count, time_limit = p_time_limit
   where id = 1;
@@ -351,7 +360,7 @@ declare
   participant record;
   event record;
   correct_count integer := 0;
-  item jsonb;
+  item record;
   expected text;
   total integer;
 begin
@@ -364,12 +373,12 @@ begin
   if jsonb_typeof(p_answers) <> 'object' then raise exception 'ANSWERS_INVALID'; end if;
   select count(*) into total from public.debate_questions where event_id = 1;
   if (select count(*) from jsonb_object_keys(p_answers)) <> total then raise exception 'ANSWERS_COUNT_MISMATCH'; end if;
-  for item in select key, value from jsonb_each(p_answers) loop
-    if upper(value #>> '{}') not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
+  for item in select je.key, je.value from jsonb_each(p_answers) as je(key, value) loop
+    if upper(item.value #>> '{}') not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
     select q.answer into expected from public.debate_questions q
     where q.event_id = 1 and q.id::text = item.key;
     if expected is null then raise exception 'QUESTION_NOT_FOUND'; end if;
-    if expected = upper(value #>> '{}') then correct_count := correct_count + 1; end if;
+    if expected = upper(item.value #>> '{}') then correct_count := correct_count + 1; end if;
   end loop;
   update public.debate_participants
   set answers = p_answers, score = correct_count, submitted_at = now()

@@ -115,6 +115,7 @@ vendor/
 
 设置窗口内会直接显示红色原因提示，按提示处理：
 
+- **报 `column reference "opt" is ambiguous`**：旧版 `debate_save_settings` 函数的 PL/pgSQL 变量与 SQL 别名重名导致。在 Supabase SQL Editor 整段执行 `supabase-hotfix.sql`（仅替换函数，不删除任何数据），然后重新保存。
 - **“当前登录账号不在管理员白名单”**：`debate_admin_users` 表中没有该账号的 User UID。复制提示里的 UID，在 Supabase SQL Editor 执行：
   ```sql
   insert into public.debate_admin_users(user_id) values ('提示中的UID')
