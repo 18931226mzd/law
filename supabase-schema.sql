@@ -119,58 +119,47 @@ create or replace function public.debate_save_settings(
 returns void
 language plpgsql security definer set search_path = public
 as $$
+declare
+  v_question jsonb;
+  v_option jsonb;
+  v_option_count integer;
+  v_answer text;
+  v_letter text;
+  v_matched integer;
+  v_distinct integer;
 begin
   if not public.is_debate_admin() then raise exception 'ADMIN_REQUIRED'; end if;
-  if p_question_count not between 1 and 3 then raise exception 'QUESTION_COUNT_INVALID'; end if;
-  if p_time_limit not between 1 and 180 then raise exception 'TIME_LIMIT_INVALID'; end if;
-  if coalesce(jsonb_typeof(p_questions), '') <> 'array'
-     or case when jsonb_typeof(p_questions) = 'array'
-             then jsonb_array_length(p_questions) else -1 end <> p_question_count then
-    raise exception 'QUESTIONS_COUNT_MISMATCH';
-  end if;
+  if p_question_count < 1 or p_question_count > 3 then raise exception 'QUESTION_COUNT_INVALID'; end if;
+  if p_time_limit < 1 or p_time_limit > 180 then raise exception 'TIME_LIMIT_INVALID'; end if;
+  if jsonb_typeof(p_questions) is distinct from 'array' then raise exception 'QUESTIONS_COUNT_MISMATCH'; end if;
+  if jsonb_array_length(p_questions) <> p_question_count then raise exception 'QUESTIONS_COUNT_MISMATCH'; end if;
   perform 1 from public.debate_events where id = 1 and status = 'draft' for update;
   if not found then raise exception 'EVENT_NOT_DRAFT'; end if;
 
-  if exists (
-    select 1 from jsonb_array_elements(p_questions) as q(value)
-    where coalesce(btrim(q.value->>'prompt'), '') = ''
-  ) then raise exception 'PROMPT_REQUIRED'; end if;
-
-  if exists (
-    select 1 from jsonb_array_elements(p_questions) as q(value)
-    where coalesce(jsonb_typeof(q.value->'options'), '') <> 'array'
-       or case when jsonb_typeof(q.value->'options') = 'array'
-               then jsonb_array_length(q.value->'options') else 0 end not between 2 and 6
-  ) then raise exception 'OPTIONS_INVALID'; end if;
-
-  if exists (
-    select 1
-    from jsonb_array_elements(p_questions) as q(value)
-    cross join lateral jsonb_array_elements(q.value->'options') as o(value)
-    where upper(coalesce(o.value->>'letter', '')) not in ('A','B','C','D','E','F')
-       or coalesce(btrim(o.value->>'text'), '') = ''
-  ) then raise exception 'OPTION_INVALID'; end if;
-
-  if exists (
-    select 1 from jsonb_array_elements(p_questions) as q(value)
-    where upper(coalesce(q.value->>'answer', '')) not in ('A','B','C','D','E','F')
-       or not exists (
-            select 1 from jsonb_array_elements(q.value->'options') as o(value)
-            where upper(coalesce(o.value->>'letter', '')) = upper(coalesce(q.value->>'answer', ''))
-       )
-  ) then raise exception 'ANSWER_INVALID'; end if;
-
-  if exists (
-    select 1 from jsonb_array_elements(p_questions) as q(value)
-    where (select count(distinct upper(o.value->>'letter'))
-           from jsonb_array_elements(q.value->'options') as o(value))
-          <> jsonb_array_length(q.value->'options')
-  ) then raise exception 'OPTION_INVALID'; end if;
+  for v_question in select t.value from jsonb_array_elements(p_questions) as t(value) loop
+    if coalesce(btrim(v_question->>'prompt'), '') = '' then raise exception 'PROMPT_REQUIRED'; end if;
+    if jsonb_typeof(v_question->'options') is distinct from 'array' then raise exception 'OPTIONS_INVALID'; end if;
+    v_option_count := jsonb_array_length(v_question->'options');
+    if v_option_count < 2 or v_option_count > 6 then raise exception 'OPTIONS_INVALID'; end if;
+    v_answer := upper(coalesce(v_question->>'answer', ''));
+    if v_answer not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
+    v_matched := 0;
+    for v_option in select t.value from jsonb_array_elements(v_question->'options') as t(value) loop
+      v_letter := upper(coalesce(v_option->>'letter', ''));
+      if v_letter not in ('A','B','C','D','E','F') then raise exception 'OPTION_INVALID'; end if;
+      if coalesce(btrim(v_option->>'text'), '') = '' then raise exception 'OPTION_INVALID'; end if;
+      if v_letter = v_answer then v_matched := v_matched + 1; end if;
+    end loop;
+    if v_matched < 1 then raise exception 'ANSWER_INVALID'; end if;
+    select count(distinct upper(t.value->>'letter')) into v_distinct
+      from jsonb_array_elements(v_question->'options') as t(value);
+    if v_distinct <> v_option_count then raise exception 'OPTION_INVALID'; end if;
+  end loop;
 
   delete from public.debate_questions where event_id = 1;
   insert into public.debate_questions(event_id, position, prompt, options, answer)
-  select 1, q.ordinality::integer, q.value->>'prompt', q.value->'options', upper(q.value->>'answer')
-  from jsonb_array_elements(p_questions) with ordinality as q(value, ordinality);
+  select 1, t.ordinality::integer, t.value->>'prompt', t.value->'options', upper(t.value->>'answer')
+  from jsonb_array_elements(p_questions) with ordinality as t(value, ordinality);
   update public.debate_events
   set question_count = p_question_count, time_limit = p_time_limit
   where id = 1;
@@ -357,33 +346,33 @@ returns jsonb
 language plpgsql security definer set search_path = public
 as $$
 declare
-  participant record;
-  event record;
-  correct_count integer := 0;
-  item record;
-  expected text;
-  total integer;
+  v_participant record;
+  v_event record;
+  v_item record;
+  v_expected text;
+  v_correct integer := 0;
+  v_total integer;
 begin
-  select * into participant from public.debate_participants
+  select * into v_participant from public.debate_participants
   where event_id = 1 and token = p_token for update;
   if not found then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
-  if participant.submitted_at is not null then raise exception 'ALREADY_SUBMITTED'; end if;
-  select * into event from public.debate_events where id = 1;
-  if event.status <> 'live' or now() > event.ends_at then raise exception 'ACTIVITY_NOT_OPEN'; end if;
-  if jsonb_typeof(p_answers) <> 'object' then raise exception 'ANSWERS_INVALID'; end if;
-  select count(*) into total from public.debate_questions where event_id = 1;
-  if (select count(*) from jsonb_object_keys(p_answers)) <> total then raise exception 'ANSWERS_COUNT_MISMATCH'; end if;
-  for item in select je.key, je.value from jsonb_each(p_answers) as je(key, value) loop
-    if upper(item.value #>> '{}') not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
-    select q.answer into expected from public.debate_questions q
-    where q.event_id = 1 and q.id::text = item.key;
-    if expected is null then raise exception 'QUESTION_NOT_FOUND'; end if;
-    if expected = upper(item.value #>> '{}') then correct_count := correct_count + 1; end if;
+  if v_participant.submitted_at is not null then raise exception 'ALREADY_SUBMITTED'; end if;
+  select * into v_event from public.debate_events where id = 1;
+  if v_event.status <> 'live' or now() > v_event.ends_at then raise exception 'ACTIVITY_NOT_OPEN'; end if;
+  if jsonb_typeof(p_answers) is distinct from 'object' then raise exception 'ANSWERS_INVALID'; end if;
+  select count(*) into v_total from public.debate_questions where event_id = 1;
+  if (select count(*) from jsonb_object_keys(p_answers)) <> v_total then raise exception 'ANSWERS_COUNT_MISMATCH'; end if;
+  for v_item in select t.qid, t.picked from jsonb_each(p_answers) as t(qid, picked) loop
+    if upper(v_item.picked #>> '{}') not in ('A','B','C','D','E','F') then raise exception 'ANSWER_INVALID'; end if;
+    select q.answer into v_expected from public.debate_questions q
+    where q.event_id = 1 and q.id::text = v_item.qid;
+    if v_expected is null then raise exception 'QUESTION_NOT_FOUND'; end if;
+    if v_expected = upper(v_item.picked #>> '{}') then v_correct := v_correct + 1; end if;
   end loop;
   update public.debate_participants
-  set answers = p_answers, score = correct_count, submitted_at = now()
-  where id = participant.id;
-  return jsonb_build_object('code', participant.code, 'score', correct_count, 'total', total);
+  set answers = p_answers, score = v_correct, submitted_at = now()
+  where id = v_participant.id;
+  return jsonb_build_object('code', v_participant.code, 'score', v_correct, 'total', v_total);
 end;
 $$;
 

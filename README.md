@@ -115,7 +115,8 @@ vendor/
 
 设置窗口内会直接显示红色原因提示，按提示处理：
 
-- **报 `column reference "opt" is ambiguous`**：旧版 `debate_save_settings` 函数的 PL/pgSQL 变量与 SQL 别名重名导致。在 Supabase SQL Editor 整段执行 `supabase-hotfix.sql`（仅替换函数，不删除任何数据），然后重新保存。
+- **报 `column reference "opt" is ambiguous` 或 `42601: syntax error at end of input`**：数据库函数仍是旧版。旧版 `debate_save_settings` 有两个问题：PL/pgSQL 变量与 SQL 别名 `opt` 重名；`IF` 条件里嵌套了 `CASE ... THEN`，解析器把 `CASE` 内的 `THEN` 误判为 `IF` 的结束，表达式被截断并报 `syntax error at end of input`。在 Supabase SQL Editor **整段全选**执行 `supabase-hotfix.sql`（v2，只替换两个函数，不删除任何数据），看到最后返回 `hotfix_status = 'OK - debate hotfix v2 applied'` 即成功，然后回大屏重新保存。
+- **执行 `supabase-hotfix.sql` 时仍报 `syntax error at end of input`**：说明只复制了文件的一部分。请用 Ctrl+A 全选整个文件再复制，确认粘贴后最后一行是 `select 'OK - debate hotfix v2 applied' as hotfix_status;`。
 - **“当前登录账号不在管理员白名单”**：`debate_admin_users` 表中没有该账号的 User UID。复制提示里的 UID，在 Supabase SQL Editor 执行：
   ```sql
   insert into public.debate_admin_users(user_id) values ('提示中的UID')
