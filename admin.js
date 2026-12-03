@@ -13,12 +13,19 @@
     clockTimer: 0,
     confirmHandler: null,
     toastTimer: 0,
-    dragDepth: 0
+    dragDepth: 0,
+    centerView: "lottery",
+    videoUrl: null,
+    videoMeta: null,
+    videoBusy: false
   };
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const codeText = (code) => String(code).padStart(4, "0");
   const letters = ["A", "B", "C", "D", "E", "F"];
+  const VIDEO_DB_NAME = "debate-video-db";
+  const VIDEO_STORE = "videos";
+  const MAX_VIDEO_SIZE = 500 * 1024 * 1024;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   document.addEventListener("DOMContentLoaded", init);
@@ -31,6 +38,10 @@
     cache();
     bind();
     startClock();
+    loadStoredVideo().then(() => {
+      state.renderKey = "";
+      render();
+    }).catch(() => {});
     const config = DebateDB.readConfig();
     $("supabaseUrlInput").value = config.supabaseUrl;
     $("supabaseKeyInput").value = config.supabaseAnonKey;
@@ -52,12 +63,19 @@
   }
 
   function cache() {
-    ["eventTitle", "eventStatus", "eventPhase", "clockDate", "clockTime", "fullscreenButton", "participantCount", "answerProgress", "participantScroll", "participantTrack", "settingsButton", "importButton", "roundNumber", "startActivityButton", "finishActivityButton", "resetActivityButton", "stageBody", "eligibleCount", "winnerCount", "winnerPanelCount", "timeLimitLabel", "winnerScroll", "winnerTrack", "exportButton", "clearWinnersButton", "connectionStatus", "settingsDialog", "settingsForm", "questionCountInput", "timeLimitInput", "questionEditors", "importQuestionsButton", "questionTemplateButton", "authDialog", "configFields", "supabaseUrlInput", "supabaseKeyInput", "loginForm", "adminEmailInput", "adminPasswordInput", "authError", "clearConfigButton", "confirmDialog", "confirmTitle", "confirmMessage", "confirmCancel", "confirmAccept", "fileInput", "questionFileInput", "dropOverlay", "toastRegion", "confettiCanvas"].forEach((id) => { $(id)._ref = true; });
+    ["eventTitle", "eventStatus", "eventPhase", "clockDate", "clockTime", "fullscreenButton", "adminLoginButton", "adminLogoutButton", "lotteryViewButton", "videoViewButton", "participantCount", "answerProgress", "participantScroll", "participantTrack", "settingsButton", "roundNumber", "startActivityButton", "finishActivityButton", "resetActivityButton", "stageBody", "eligibleCount", "winnerCount", "winnerPanelCount", "timeLimitLabel", "winnerScroll", "winnerTrack", "exportButton", "clearWinnersButton", "connectionStatus", "settingsDialog", "settingsForm", "questionCountInput", "timeLimitInput", "questionEditors", "importQuestionsButton", "questionTemplateButton", "authDialog", "configFields", "supabaseUrlInput", "supabaseKeyInput", "loginForm", "adminEmailInput", "adminPasswordInput", "authError", "clearConfigButton", "confirmDialog", "confirmTitle", "confirmMessage", "confirmCancel", "confirmAccept", "fileInput", "questionFileInput", "videoFileInput", "settingsStatusNote", "dropOverlay", "toastRegion", "confettiCanvas"].forEach((id) => {
+      const element = $(id);
+      if (element) element._ref = true;
+    });
   }
 
   function bind() {
     $("fullscreenButton").addEventListener("click", toggleFullscreen);
     document.addEventListener("fullscreenchange", updateFullscreenButton);
+    $("adminLoginButton").addEventListener("click", () => openAuth());
+    $("adminLogoutButton").addEventListener("click", logout);
+    $("lotteryViewButton").addEventListener("click", () => setCenterView("lottery"));
+    $("videoViewButton").addEventListener("click", () => setCenterView("video"));
     $("settingsButton").addEventListener("click", openSettings);
     $("importQuestionsButton").addEventListener("click", () => $("questionFileInput").click());
     $("questionTemplateButton").addEventListener("click", downloadQuestionTemplate);
@@ -71,6 +89,8 @@
     $("clearWinnersButton").addEventListener("click", clearWinners);
     $("exportButton").addEventListener("click", exportWinners);
     $("questionFileInput").addEventListener("change", (event) => { const file = event.target.files[0]; if (file) importQuestions(file); event.target.value = ""; });
+    $("videoFileInput").addEventListener("change", (event) => { const file = event.target.files[0]; if (file) importVideoFile(file); event.target.value = ""; });
+    $("stageBody").addEventListener("input", handleStageInput);
     document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => $(button.dataset.close).close()));
     $("confirmCancel").addEventListener("click", () => closeConfirm(false));
     $("confirmAccept").addEventListener("click", () => closeConfirm(true));
@@ -101,6 +121,25 @@
       toast("管理员登录成功", "success");
     } catch (error) {
       $("authError").textContent = DebateDB.friendlyError(error);
+    }
+  }
+
+  async function logout() {
+    const accepted = await askConfirm("退出管理员登录", "退出后将无法修改活动设置或执行抽奖，现场数据不会删除。是否退出？", "确认退出");
+    if (!accepted) return;
+    try {
+      const client = DebateDB.getClient();
+      if (client) await client.auth.signOut();
+      state.session = null;
+      state.snapshot = null;
+      state.winner = null;
+      setConnection("等待管理员登录");
+      state.renderKey = "";
+      render();
+      openAuth();
+      toast("已退出管理员登录", "success");
+    } catch (error) {
+      toast(DebateDB.friendlyError(error), "error");
     }
   }
 
@@ -145,7 +184,19 @@
     const answered = submitted();
     $("eventTitle").textContent = event.title || "辩论赛互动大屏";
     $("eventStatus").textContent = state.session ? "现场大屏" : "管理员未登录";
-    $("eventPhase").textContent = { draft: "活动设置", live: "答题进行中", ended: "答题已结束" }[event.status] || "准备活动";
+    $("eventPhase").textContent = state.centerView === "video"
+      ? "视频播放"
+      : { draft: "活动设置", live: "答题进行中", ended: "答题已结束" }[event.status] || "准备活动";
+    $("adminLoginButton").hidden = Boolean(state.session);
+    $("adminLogoutButton").hidden = !state.session;
+    const showingVideo = state.centerView === "video";
+    $("lotteryViewButton").classList.toggle("active", !showingVideo);
+    $("videoViewButton").classList.toggle("active", showingVideo);
+    $("lotteryViewButton").setAttribute("aria-selected", String(!showingVideo));
+    $("videoViewButton").setAttribute("aria-selected", String(showingVideo));
+    $("lotteryViewButton").disabled = state.drawing;
+    $("videoViewButton").disabled = state.drawing;
+    $("videoViewButton").classList.toggle("has-video", Boolean(state.videoUrl));
     $("participantCount").textContent = list.length;
     $("answerProgress").textContent = `已答 ${answered.length} / ${list.length}`;
     $("eligibleCount").textContent = eligible().length;
@@ -159,10 +210,13 @@
     $("startActivityButton").disabled = !state.session || state.drawing;
     $("finishActivityButton").disabled = !state.session || state.drawing;
     $("resetActivityButton").disabled = !state.session || state.drawing;
-    $("settingsButton").disabled = !state.session || event.status !== "draft" || state.drawing;
+    $("settingsButton").disabled = state.drawing;
     $("clearWinnersButton").disabled = !state.session || !winnerList.length || state.drawing;
     $("exportButton").disabled = !winnerList.length || state.drawing;
-    const key = JSON.stringify([event.status, list.length, answered.length, winnerList, state.winner?.id]);
+    const key = JSON.stringify([
+      event.status, list.length, answered.length, winnerList, state.winner?.id,
+      state.centerView, state.videoMeta?.updatedAt || 0, Boolean(state.session)
+    ]);
     if (key !== state.renderKey) {
       state.renderKey = key;
       renderParticipantList();
@@ -190,6 +244,10 @@
 
   function renderStage() {
     if (state.drawing) return;
+    if (state.centerView === "video") {
+      renderVideoStage();
+      return;
+    }
     const event = eventData();
     if (event.status === "draft") {
       $("stageBody").innerHTML = `
@@ -224,6 +282,184 @@
     window.lucide?.createIcons();
   }
 
+  function setCenterView(view) {
+    if (state.drawing || !["lottery", "video"].includes(view)) return;
+    state.centerView = view;
+    state.renderKey = "";
+    render();
+  }
+
+  function renderVideoStage() {
+    if (!state.videoUrl) {
+      $("stageBody").innerHTML = `
+        <div class="stage-view video-empty-view">
+          <p class="stage-kicker">VIDEO PLAYBACK</p>
+          <h2 class="stage-title">现场视频播放</h2>
+          <p class="stage-subtitle">导入本机视频后即可在大屏播放。视频仅保存在当前浏览器，刷新页面后仍可恢复。</p>
+          <div class="draw-medallion"><i data-lucide="video"></i></div>
+          <button class="continue-button" data-action="import-video" type="button"><i data-lucide="file-up"></i>导入视频</button>
+          <p class="stage-note">支持浏览器可播放的 MP4、WebM 等格式，单个文件不超过 500 MB</p>
+        </div>`;
+      window.lucide?.createIcons();
+      return;
+    }
+    const meta = state.videoMeta || {};
+    $("stageBody").innerHTML = `
+      <div class="video-stage">
+        <div class="video-toolbar">
+          <div class="video-file-copy"><strong title="${escapeHtml(meta.name || "现场视频")}">${escapeHtml(meta.name || "现场视频")}</strong><span>${formatFileSize(meta.size || 0)} · 本机视频</span></div>
+          <div class="video-toolbar-actions">
+            <button class="video-tool-button" data-action="import-video" type="button"><i data-lucide="file-up"></i>更换视频</button>
+            <button class="video-tool-button" data-action="video-remove" type="button"><i data-lucide="trash-2"></i>移除</button>
+            <button class="video-tool-button" data-action="close-video" type="button"><i data-lucide="arrow-left"></i>返回抽奖</button>
+          </div>
+        </div>
+        <div class="video-frame">
+          <video id="stageVideo" src="${escapeHtml(state.videoUrl)}" controls playsinline preload="metadata"></video>
+        </div>
+        <div class="video-controls">
+          <button class="video-tool-button primary" id="videoPlayButton" data-action="video-play" type="button"><i data-lucide="play"></i><span>播放</span></button>
+          <button class="video-tool-button" id="videoLoopButton" data-action="video-loop" type="button"><i data-lucide="repeat"></i><span>循环播放</span></button>
+          <label class="video-volume"><i data-lucide="volume-2"></i><span>音量</span><input id="videoVolumeInput" type="range" min="0" max="1" step="0.05" value="1" /></label>
+          <button class="video-tool-button" data-action="video-fullscreen" type="button"><i data-lucide="maximize"></i>视频全屏</button>
+        </div>
+      </div>`;
+    const video = $("stageVideo");
+    video.volume = 1;
+    video.addEventListener("play", updateVideoPlayButton);
+    video.addEventListener("pause", updateVideoPlayButton);
+    video.addEventListener("ended", updateVideoPlayButton);
+    window.lucide?.createIcons();
+  }
+
+  function updateVideoPlayButton() {
+    const video = $("stageVideo");
+    const button = $("videoPlayButton");
+    if (!video || !button) return;
+    const playing = !video.paused && !video.ended;
+    button.innerHTML = `<i data-lucide="${playing ? "pause" : "play"}"></i><span>${playing ? "暂停" : "播放"}</span>`;
+    window.lucide?.createIcons();
+  }
+
+  function handleStageInput(event) {
+    if (event.target.id !== "videoVolumeInput") return;
+    const video = $("stageVideo");
+    if (video) video.volume = Number(event.target.value);
+  }
+
+  function openVideoPicker() {
+    $("videoFileInput").click();
+  }
+
+  async function importVideoFile(file) {
+    if (state.videoBusy) return;
+    const validType = file.type.startsWith("video/") || /\.(mp4|webm|ogv|ogg|mov|m4v)$/i.test(file.name);
+    if (!validType) return toast("请选择 MP4、WebM 等视频文件", "error");
+    if (file.size > MAX_VIDEO_SIZE) return toast("单个视频不能超过 500 MB", "error");
+    state.videoBusy = true;
+    toast("正在导入视频，请稍候…", "info", 8000);
+    try {
+      const record = {
+        id: "current",
+        blob: file,
+        name: file.name,
+        type: file.type || "video/mp4",
+        size: file.size,
+        updatedAt: Date.now()
+      };
+      setVideoSource(record);
+      state.centerView = "video";
+      state.renderKey = "";
+      render();
+      state.videoBusy = false;
+      toast("视频导入成功，可点击播放", "success");
+      saveVideoRecord(record).catch(() => {
+        toast("视频可播放，但浏览器未能保存副本；刷新后可能需要重新导入", "error", 6500);
+      });
+    } catch (error) {
+      state.videoBusy = false;
+      toast("视频读取失败，请检查文件或浏览器存储空间", "error", 6000);
+    }
+  }
+
+  async function removeVideo() {
+    const accepted = await askConfirm("移除视频", "将从当前浏览器删除已导入的视频文件，此操作不可撤销。是否继续？", "确认移除");
+    if (!accepted) return;
+    try { await deleteVideoRecord(); } catch { /* 本地记录可能不存在 */ }
+    if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+    state.videoUrl = null;
+    state.videoMeta = null;
+    state.centerView = "lottery";
+    state.renderKey = "";
+    render();
+    toast("视频已移除", "success");
+  }
+
+  function setVideoSource(record) {
+    if (state.videoUrl) URL.revokeObjectURL(state.videoUrl);
+    state.videoUrl = URL.createObjectURL(record.blob);
+    state.videoMeta = {
+      name: record.name,
+      type: record.type,
+      size: record.size,
+      updatedAt: record.updatedAt
+    };
+  }
+
+  async function loadStoredVideo() {
+    const record = await getVideoRecord();
+    if (record?.blob) setVideoSource(record);
+  }
+
+  function openVideoDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error("IndexedDB unavailable"));
+      const request = indexedDB.open(VIDEO_DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(VIDEO_STORE)) db.createObjectStore(VIDEO_STORE, { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function saveVideoRecord(record) {
+    const db = await openVideoDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(VIDEO_STORE, "readwrite");
+      transaction.objectStore(VIDEO_STORE).put(record);
+      transaction.oncomplete = () => { db.close(); resolve(); };
+      transaction.onerror = () => { db.close(); reject(transaction.error); };
+    });
+  }
+
+  async function getVideoRecord() {
+    const db = await openVideoDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(VIDEO_STORE, "readonly").objectStore(VIDEO_STORE).get("current");
+      request.onsuccess = () => { db.close(); resolve(request.result); };
+      request.onerror = () => { db.close(); reject(request.error); };
+    });
+  }
+
+  async function deleteVideoRecord() {
+    const db = await openVideoDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(VIDEO_STORE, "readwrite");
+      transaction.objectStore(VIDEO_STORE).delete("current");
+      transaction.oncomplete = () => { db.close(); resolve(); };
+      transaction.onerror = () => { db.close(); reject(transaction.error); };
+    });
+  }
+
+  function formatFileSize(bytes) {
+    if (!bytes) return "未知大小";
+    return bytes >= 1024 * 1024
+      ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+      : `${Math.ceil(bytes / 1024)} KB`;
+  }
+
   function drawQr() {
     const target = $("mobileQr");
     if (!target || !window.QRCode) return;
@@ -239,6 +475,28 @@
     if (action === "settings") openSettings();
     if (action === "draw") drawWinner();
     if (action === "status-help") toast("参与者可在原手机答题页刷新查看中奖结果，无需重新扫码。", "info", 5000);
+    if (action === "import-video") openVideoPicker();
+    if (action === "close-video") setCenterView("lottery");
+    if (action === "video-remove") removeVideo();
+    if (action === "video-play") {
+      const video = $("stageVideo");
+      if (!video) return;
+      if (video.paused || video.ended) video.play().catch(() => toast("浏览器阻止了自动播放，请直接点击播放器中的播放按钮", "error"));
+      else video.pause();
+      updateVideoPlayButton();
+    }
+    if (action === "video-loop") {
+      const video = $("stageVideo");
+      const button = $("videoLoopButton");
+      if (!video || !button) return;
+      video.loop = !video.loop;
+      button.classList.toggle("is-active", video.loop);
+      toast(video.loop ? "已开启循环播放" : "已关闭循环播放", "success", 2000);
+    }
+    if (action === "video-fullscreen") {
+      const video = $("stageVideo");
+      if (video?.requestFullscreen) video.requestFullscreen().catch(() => toast("当前浏览器不支持视频全屏", "error"));
+    }
   }
 
   async function drawWinner() {
@@ -280,15 +538,38 @@
   }
 
   function openSettings() {
-    if (!state.session) return openAuth();
-    if (eventData().status !== "draft") return toast("活动开始或结束后不能修改设置", "error");
+    if (!state.session) {
+      toast("请先登录管理员账号，再打开活动设置", "error");
+      openAuth();
+      return;
+    }
     const event = eventData();
+    const editable = event.status === "draft" && !state.drawing;
     $("questionCountInput").value = String(event.question_count);
     $("timeLimitInput").value = String(event.time_limit);
     const source = questions().length ? questions() : defaultQuestions(event.question_count);
     state.settingsQuestions = Array.from({ length: event.question_count }, (_, index) => source[index] || defaultQuestions(1)[0]);
     rebuildEditors();
-    $("settingsDialog").showModal();
+    toggleSettingsEditable(editable);
+    $("settingsStatusNote").textContent = editable
+      ? "最多 3 道题，答题时间最长 180 秒。活动开始后不可修改。"
+      : event.status === "live"
+        ? "答题正在进行，当前仅可查看设置。结束并重置活动后才能修改。"
+        : "本场活动已结束，当前仅可查看设置。点击“重置活动”后可重新配置。";
+    try {
+      if (!$("settingsDialog").open) $("settingsDialog").showModal();
+      window.lucide?.createIcons();
+    } catch (error) {
+      toast("设置窗口打开失败，请刷新页面重试", "error");
+    }
+  }
+
+  function toggleSettingsEditable(editable) {
+    $("settingsForm").querySelectorAll("input, select, button").forEach((control) => {
+      if (control.dataset.close) return;
+      control.disabled = !editable;
+    });
+    $("settingsStatusNote").classList.toggle("is-readonly", !editable);
   }
 
   function defaultQuestion(index) {
@@ -320,6 +601,8 @@
 
   async function saveSettings(event) {
     event.preventDefault();
+    if (!state.session) return toast("请先登录管理员账号", "error");
+    if (eventData().status !== "draft") return toast("当前活动状态不允许修改设置", "error");
     const count = Number($("questionCountInput").value);
     const timeLimit = Number($("timeLimitInput").value);
     if (count < 1 || count > 3) return toast("题目数量必须为 1 至 3 道", "error");
@@ -388,7 +671,8 @@
   async function importParticipants(file) {
     if (eventData().status !== "draft") return toast("活动开始后不能替换名单", "error");
     if (file.size > 12 * 1024 * 1024) return toast("名单文件不能超过 12 MB", "error");
-    $("importButton").disabled = true;
+    const importButton = $("importButton");
+    if (importButton) importButton.disabled = true;
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false, raw: false });
       let result = [];
@@ -407,7 +691,11 @@
       render();
       toast(`已导入 ${result.length} 位参与者`, "success");
     } catch (error) { toast(DebateDB.friendlyError(error), "error", 5200); }
-    finally { $("importButton").disabled = true; render(); }
+    finally {
+      const importButton = $("importButton");
+      if (importButton) importButton.disabled = true;
+      render();
+    }
   }
 
   function parseParticipants(rows) {

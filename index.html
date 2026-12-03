@@ -26,6 +26,8 @@
       <div class="event-chip"><span class="live-dot"></span><span id="eventStatus">等待登录</span><span class="event-divider"></span><span id="eventPhase">准备活动</span></div>
       <div class="topbar-actions">
         <div class="clock"><span id="clockDate">--</span><strong id="clockTime">--:--</strong></div>
+        <button class="admin-login-button" id="adminLoginButton" type="button"><i data-lucide="log-in"></i><span>管理员登录</span></button>
+        <button class="admin-login-button subtle" id="adminLogoutButton" type="button" hidden><i data-lucide="log-out"></i><span>退出登录</span></button>
         <button class="icon-button" id="fullscreenButton" type="button" aria-label="全屏显示" title="全屏显示"><i data-lucide="maximize-2"></i></button>
       </div>
     </header>
@@ -43,7 +45,13 @@
       <section class="stage-panel">
         <div class="stage-corners" aria-hidden="true"></div>
         <header class="stage-header">
-          <div class="round-chip">第 <strong id="roundNumber">01</strong> 轮</div>
+          <div class="stage-header-left">
+            <div class="round-chip">第 <strong id="roundNumber">01</strong> 轮</div>
+            <div class="center-view-switch" role="tablist" aria-label="中间区域切换">
+              <button class="center-view-button active" id="lotteryViewButton" type="button" role="tab" aria-selected="true"><i data-lucide="trophy"></i><span>抽奖</span></button>
+              <button class="center-view-button" id="videoViewButton" type="button" role="tab" aria-selected="false"><i data-lucide="video"></i><span>视频</span></button>
+            </div>
+          </div>
           <div class="stage-actions">
             <button id="startActivityButton" class="stage-action primary" type="button"><i data-lucide="play"></i>开始答题</button>
             <button id="finishActivityButton" class="stage-action" type="button" hidden><i data-lucide="square"></i>结束答题</button>
@@ -83,7 +91,7 @@
         <label>本场题目数量<select id="questionCountInput"><option value="1">1 道题</option><option value="2">2 道题</option><option value="3" selected>3 道题</option></select></label>
         <label>答题时间限制（秒）<input id="timeLimitInput" type="number" min="1" max="180" value="120" required /></label>
       </div>
-      <p class="settings-hint">最多 3 道题，答题时间最长 180 秒。活动开始后不可修改。</p>
+      <p class="settings-hint" id="settingsStatusNote">最多 3 道题，答题时间最长 180 秒。活动开始后不可修改。</p>
       <div id="questionEditors"></div>
       <div class="question-editor-actions"><button id="importQuestionsButton" class="action-button" type="button"><i data-lucide="file-up"></i>导入题库（取前 3 道）</button><button id="questionTemplateButton" class="action-button ghost" type="button"><i data-lucide="file-down"></i>下载模板</button></div>
       <div class="dialog-actions"><button class="action-button ghost" type="button" data-close="settingsDialog">取消</button><button class="action-button primary" type="submit"><i data-lucide="save"></i>保存设置</button></div>
@@ -114,6 +122,7 @@
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
   <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" hidden />
   <input id="questionFileInput" type="file" accept=".xlsx,.xls,.csv" hidden />
+  <input id="videoFileInput" type="file" accept="video/*,.mp4,.webm,.ogg,.mov,.m4v" hidden />
 
   <script src="vendor/xlsx.full.min.js"></script>
   <script src="vendor/lucide.min.js"></script>
