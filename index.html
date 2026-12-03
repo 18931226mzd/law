@@ -86,7 +86,7 @@
 
   <dialog id="settingsDialog" class="settings-dialog">
     <div class="dialog-heading"><div><p class="panel-kicker">ACTIVITY SETTINGS</p><h2>活动设置</h2></div><button class="icon-button" type="button" data-close="settingsDialog" aria-label="关闭"><i data-lucide="x"></i></button></div>
-    <form id="settingsForm">
+    <form id="settingsForm" novalidate>
       <div class="settings-grid">
         <label>本场题目数量<select id="questionCountInput"><option value="1">1 道题</option><option value="2">2 道题</option><option value="3" selected>3 道题</option></select></label>
         <label>答题时间限制（秒）<input id="timeLimitInput" type="number" min="1" max="180" value="120" required /></label>
@@ -94,7 +94,8 @@
       <p class="settings-hint" id="settingsStatusNote">最多 3 道题，答题时间最长 180 秒。活动开始后不可修改。</p>
       <div id="questionEditors"></div>
       <div class="question-editor-actions"><button id="importQuestionsButton" class="action-button" type="button"><i data-lucide="file-up"></i>导入题库（取前 3 道）</button><button id="questionTemplateButton" class="action-button ghost" type="button"><i data-lucide="file-down"></i>下载模板</button></div>
-      <div class="dialog-actions"><button class="action-button ghost" type="button" data-close="settingsDialog">取消</button><button class="action-button primary" type="submit"><i data-lucide="save"></i>保存设置</button></div>
+      <p class="form-error" id="settingsError" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="action-button ghost" type="button" data-close="settingsDialog">取消</button><button class="action-button primary" id="saveSettingsButton" type="submit"><i data-lucide="save"></i>保存设置</button></div>
     </form>
   </dialog>
 

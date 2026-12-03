@@ -63,7 +63,7 @@
   }
 
   function cache() {
-    ["eventTitle", "eventStatus", "eventPhase", "clockDate", "clockTime", "fullscreenButton", "adminLoginButton", "adminLogoutButton", "lotteryViewButton", "videoViewButton", "participantCount", "answerProgress", "participantScroll", "participantTrack", "settingsButton", "roundNumber", "startActivityButton", "finishActivityButton", "resetActivityButton", "stageBody", "eligibleCount", "winnerCount", "winnerPanelCount", "timeLimitLabel", "winnerScroll", "winnerTrack", "exportButton", "clearWinnersButton", "connectionStatus", "settingsDialog", "settingsForm", "questionCountInput", "timeLimitInput", "questionEditors", "importQuestionsButton", "questionTemplateButton", "authDialog", "configFields", "supabaseUrlInput", "supabaseKeyInput", "loginForm", "adminEmailInput", "adminPasswordInput", "authError", "clearConfigButton", "confirmDialog", "confirmTitle", "confirmMessage", "confirmCancel", "confirmAccept", "fileInput", "questionFileInput", "videoFileInput", "settingsStatusNote", "dropOverlay", "toastRegion", "confettiCanvas"].forEach((id) => {
+    ["eventTitle", "eventStatus", "eventPhase", "clockDate", "clockTime", "fullscreenButton", "adminLoginButton", "adminLogoutButton", "lotteryViewButton", "videoViewButton", "participantCount", "answerProgress", "participantScroll", "participantTrack", "settingsButton", "roundNumber", "startActivityButton", "finishActivityButton", "resetActivityButton", "stageBody", "eligibleCount", "winnerCount", "winnerPanelCount", "timeLimitLabel", "winnerScroll", "winnerTrack", "exportButton", "clearWinnersButton", "connectionStatus", "settingsDialog", "settingsForm", "questionCountInput", "timeLimitInput", "questionEditors", "importQuestionsButton", "questionTemplateButton", "authDialog", "configFields", "supabaseUrlInput", "supabaseKeyInput", "loginForm", "adminEmailInput", "adminPasswordInput", "authError", "clearConfigButton", "confirmDialog", "confirmTitle", "confirmMessage", "confirmCancel", "confirmAccept", "fileInput", "questionFileInput", "videoFileInput", "settingsStatusNote", "settingsError", "saveSettingsButton", "dropOverlay", "toastRegion", "confettiCanvas"].forEach((id) => {
       const element = $(id);
       if (element) element._ref = true;
     });
@@ -151,10 +151,11 @@
       const { data, error } = await client.rpc("debate_admin_snapshot");
       if (error) {
         if (error.message === "ADMIN_REQUIRED") {
-          toast("当前账号不是管理员，请使用授权账号登录", "error");
-          await client.auth.signOut();
-          state.session = null;
+          const uid = state.session?.user?.id || "未知";
+          $("authError").textContent = `登录成功，但该账号尚未加入管理员白名单。当前登录 UID：${uid}。请在 Supabase 的 SQL Editor 执行：insert into public.debate_admin_users(user_id) values ('${uid}') on conflict (user_id) do nothing; 执行后刷新本页面即可，无需重新登录。`;
+          setConnection("账号未授权，等待管理员白名单配置", true);
           openAuth();
+          return;
         }
         throw error;
       }
@@ -556,6 +557,10 @@
       : event.status === "live"
         ? "答题正在进行，当前仅可查看设置。结束并重置活动后才能修改。"
         : "本场活动已结束，当前仅可查看设置。点击“重置活动”后可重新配置。";
+    if (editable) clearSettingsError();
+    else showSettingsError(event.status === "live"
+      ? "答题正在进行，设置已锁定，无法保存。请先结束答题，再点击大屏上的“重置活动”重新配置。"
+      : "本场活动已结束，设置已锁定，无法保存。请点击大屏上的“重置活动”后重新配置题目。");
     try {
       if (!$("settingsDialog").open) $("settingsDialog").showModal();
       window.lucide?.createIcons();
@@ -599,26 +604,86 @@
     if (input.dataset.option !== undefined) state.settingsQuestions[index].options[Number(input.dataset.option)].text = input.value;
   });
 
+  function clearSettingsError() {
+    const box = $("settingsError");
+    if (box) { box.textContent = ""; box.hidden = true; }
+  }
+
+  function showSettingsError(message) {
+    const box = $("settingsError");
+    if (box) { box.textContent = message; box.hidden = false; }
+    toast(message, "error", 6000);
+  }
+
+  function normalizedQuestions(count) {
+    if (!Array.isArray(state.settingsQuestions) || state.settingsQuestions.length !== count) {
+      return { error: `当前编辑中的题目为 ${state.settingsQuestions?.length ?? 0} 道，与设置的 ${count} 道不一致，请重新确认题目数量。` };
+    }
+    const cleaned = state.settingsQuestions.map((question) => ({
+      prompt: String(question?.prompt ?? "").trim(),
+      options: (Array.isArray(question?.options) ? question.options : [])
+        .map((option, optionIndex) => ({
+          letter: String(option?.letter ?? letters[optionIndex] ?? "").trim().toUpperCase(),
+          text: String(option?.text ?? "").trim()
+        }))
+        .filter((option) => option.text),
+      answer: String(question?.answer ?? "").trim().toUpperCase()
+    }));
+    for (let index = 0; index < cleaned.length; index += 1) {
+      const item = cleaned[index];
+      if (!item.prompt) return { error: `第 ${index + 1} 题的题目内容不能为空。` };
+      if (item.options.length < 2 || item.options.length > 6) return { error: `第 ${index + 1} 题需要填写 2 至 6 个有效选项。` };
+      if (item.options.some((option) => !/^[A-F]$/.test(option.letter))) return { error: `第 ${index + 1} 题存在无效的选项字母。` };
+      if (new Set(item.options.map((option) => option.letter)).size !== item.options.length) return { error: `第 ${index + 1} 题存在重复的选项字母。` };
+      if (!item.answer || !item.options.some((option) => option.letter === item.answer)) return { error: `第 ${index + 1} 题的正确答案不在已填写的选项中。` };
+    }
+    return { questions: cleaned };
+  }
+
   async function saveSettings(event) {
     event.preventDefault();
-    if (!state.session) return toast("请先登录管理员账号", "error");
-    if (eventData().status !== "draft") return toast("当前活动状态不允许修改设置", "error");
+    clearSettingsError();
+    if (!state.session) return showSettingsError("请先登录管理员账号，再保存设置。");
+    const current = eventData();
+    if (current.status !== "draft") return showSettingsError(current.status === "live"
+      ? "答题正在进行，设置已锁定，无法保存。请先结束答题，再点击“重置活动”重新配置。"
+      : "本场活动已结束，设置已锁定，无法保存。请点击大屏上的“重置活动”后重新配置题目。");
     const count = Number($("questionCountInput").value);
     const timeLimit = Number($("timeLimitInput").value);
-    if (count < 1 || count > 3) return toast("题目数量必须为 1 至 3 道", "error");
-    if (!Number.isInteger(timeLimit) || timeLimit < 1 || timeLimit > 180) return toast("答题时间必须为 1 至 180 秒", "error");
-    for (const question of state.settingsQuestions) {
-      if (!question.prompt.trim() || question.options.some((option) => !option.text.trim())) return toast("请完整填写每道题、所有选项和正确答案", "error");
-    }
+    if (!Number.isInteger(count) || count < 1 || count > 3) return showSettingsError("题目数量必须为 1 至 3 道。");
+    if (!Number.isInteger(timeLimit) || timeLimit < 1 || timeLimit > 180) return showSettingsError("答题时间必须为 1 至 180 秒之间的整数。");
+    const prepared = normalizedQuestions(count);
+    if (prepared.error) return showSettingsError(prepared.error);
+    const button = $("saveSettingsButton");
     try {
-      const { error } = await DebateDB.getClient().rpc("debate_save_settings", { p_question_count: count, p_time_limit: timeLimit, p_questions: state.settingsQuestions });
+      if (button) { button.disabled = true; button.dataset.originalHtml = button.innerHTML; button.textContent = "保存中…"; }
+      const client = DebateDB.getClient();
+      if (!client) throw new Error("SUPABASE_NOT_CONFIGURED");
+      const { error } = await client.rpc("debate_save_settings", {
+        p_question_count: count,
+        p_time_limit: timeLimit,
+        p_questions: prepared.questions
+      });
       if (error) throw error;
       $("settingsDialog").close();
+      clearSettingsError();
       await refresh();
       state.renderKey = "";
       render();
       toast("活动设置已保存", "success");
-    } catch (error) { toast(DebateDB.friendlyError(error), "error"); }
+    } catch (error) {
+      const uid = state.session?.user?.id || "未知";
+      const message = error?.message === "ADMIN_REQUIRED"
+        ? `保存失败：当前登录账号不在管理员白名单。登录 UID：${uid}。请在 Supabase 的 SQL Editor 执行 insert into public.debate_admin_users(user_id) values ('${uid}') on conflict (user_id) do nothing; 然后重新登录。`
+        : DebateDB.friendlyError(error);
+      showSettingsError(message);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        if (button.dataset.originalHtml) { button.innerHTML = button.dataset.originalHtml; delete button.dataset.originalHtml; }
+        window.lucide?.createIcons();
+      }
+    }
   }
 
   async function importQuestions(file) {

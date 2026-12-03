@@ -110,3 +110,16 @@ vendor/
 - 前端只包含 anon public key，不包含 service_role 密钥。
 - 题目查询函数不会返回正确答案；答案由服务端评分。
 - 管理员函数会校验活动状态，活动开始后不能修改题目或时长。
+
+## 活动设置无法保存时
+
+设置窗口内会直接显示红色原因提示，按提示处理：
+
+- **“当前登录账号不在管理员白名单”**：`debate_admin_users` 表中没有该账号的 User UID。复制提示里的 UID，在 Supabase SQL Editor 执行：
+  ```sql
+  insert into public.debate_admin_users(user_id) values ('提示中的UID')
+  on conflict (user_id) do nothing;
+  ```
+  UID 必须与 **Authentication → Users** 中该账号的 `id` 完全一致；执行后刷新页面即可，无需重新登录。
+- **“设置已锁定 / 请重置活动”**：活动处于进行中或已结束状态，题目与时长不可修改。在大屏点击“重置活动”后重新配置（重置会清空本场参与者与中奖记录）。
+- **“第 N 题的题目内容不能为空”等**：按提示补全题目、2—6 个选项及正确答案后再次保存。
