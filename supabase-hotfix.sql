@@ -1,13 +1,14 @@
 -- ============================================================
--- 辩论赛抽奖 Supabase 热修复 v2
+-- 辩论赛抽奖 Supabase 热修复 v3
 -- 用法：把本文件【全部内容】复制到 Supabase SQL Editor，然后点 Run。
--- 成功标志：最后返回一行 hotfix_status = 'OK - debate hotfix v2 applied'。
--- 说明：只替换两个函数，不删除题目 / 参与者 / 中奖数据，不重置活动状态。
--- 修复点：
---   1. 去掉 IF 条件里的 CASE ... THEN 表达式（PL/pgSQL 会把 CASE 内的 THEN
---      误判为 IF 的终止符，导致 42601 syntax error at end of input）。
---   2. 局部变量统一 v_ 前缀、表别名统一 t，彻底避免变量与列名歧义。
---   3. 同步修复 debate_submit_answers 的遍历写法，避免答题提交时报错。
+-- 成功标志：最后返回一行 hotfix_status = 'OK - debate hotfix v3 applied'。
+-- 说明：只替换函数，不删除题目 / 参与者 / 中奖数据，不重置活动状态。
+-- 本次变更：
+--   1. 抽奖池只允许【全部答对】(score >= 题目总数) 且已提交、未中奖者，
+--      答题结束 (ended) 后仍可继续抽奖。
+--   2. debate_my_status 返回 all_correct / eligible，供手机端区分结果文案。
+--   3. 保留 v2 修复：去掉 IF 条件里的 CASE ... THEN（42601 语法错误）、
+--      变量统一 v_ 前缀、修正 debate_submit_answers 遍历写法。
 -- ============================================================
 
 create or replace function public.debate_save_settings(
@@ -106,4 +107,61 @@ $$;
 revoke all on function public.debate_submit_answers(uuid, jsonb) from public;
 grant execute on function public.debate_submit_answers(uuid, jsonb) to anon, authenticated;
 
-select 'OK - debate hotfix v2 applied' as hotfix_status;
+create or replace function public.debate_my_status(p_token uuid)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_participant record;
+  v_total integer;
+begin
+  select * into v_participant from public.debate_participants where event_id = 1 and token = p_token;
+  if not found then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
+  select count(*) into v_total from public.debate_questions where event_id = 1;
+  return jsonb_build_object(
+    'code', v_participant.code, 'submitted', v_participant.submitted_at is not null,
+    'score', v_participant.score, 'winner_round', v_participant.winner_round,
+    'submitted_at', v_participant.submitted_at, 'total', v_total,
+    'all_correct', v_total > 0 and v_participant.submitted_at is not null and v_participant.score >= v_total,
+    'eligible', v_total > 0 and v_participant.submitted_at is not null
+                 and v_participant.score >= v_total and v_participant.winner_round is null
+  );
+end;
+$$;
+
+revoke all on function public.debate_my_status(uuid) from public;
+grant execute on function public.debate_my_status(uuid) to anon, authenticated;
+
+create or replace function public.debate_draw_winner()
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_winner record;
+  v_next_round integer;
+  v_total integer;
+begin
+  if not public.is_debate_admin() then raise exception 'ADMIN_REQUIRED'; end if;
+  perform pg_advisory_xact_lock(9241);
+  if not exists (select 1 from public.debate_events where id = 1 and status in ('live', 'ended')) then
+    raise exception 'EVENT_NOT_LIVE';
+  end if;
+  select count(*) into v_total from public.debate_questions where event_id = 1;
+  if v_total < 1 then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
+  select p.* into v_winner from public.debate_participants p
+  where p.event_id = 1 and p.submitted_at is not null and p.winner_round is null
+    and p.score >= v_total
+  order by random() limit 1;
+  if not found then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
+  select coalesce(max(winner_round), 0) + 1 into v_next_round
+  from public.debate_participants where event_id = 1;
+  update public.debate_participants set winner_round = v_next_round where id = v_winner.id;
+  return jsonb_build_object('id', v_winner.id, 'code', v_winner.code, 'name', v_winner.name,
+    'number', v_winner.number, 'unit', v_winner.unit, 'score', v_winner.score, 'winner_round', v_next_round);
+end;
+$$;
+
+revoke all on function public.debate_draw_winner() from public;
+grant execute on function public.debate_draw_winner() to authenticated;
+
+select 'OK - debate hotfix v3 applied' as hotfix_status;

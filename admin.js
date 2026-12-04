@@ -7,6 +7,8 @@
     loading: false,
     drawing: false,
     winner: null,
+    holdResult: false,
+    drawRollTimer: 0,
     settingsDirty: false,
     renderKey: "",
     pollTimer: 0,
@@ -170,13 +172,17 @@
   }
 
   function eventData() {
-    return state.snapshot?.event || { title: "辩论赛互动大屏", status: "draft", question_count: 3, time_limit: 120 };
+    return state.snapshot?.event || { title: "辩论赛互动大屏", status: "draft", question_count: 3, time_limit: 180 };
   }
   function participants() { return state.snapshot?.participants || []; }
   function questions() { return state.snapshot?.questions || []; }
   function submitted() { return participants().filter((item) => item.submitted_at); }
   function winners() { return participants().filter((item) => item.winner_round).sort((a, b) => b.winner_round - a.winner_round); }
-  function eligible() { return participants().filter((item) => item.submitted_at && !item.winner_round); }
+  function eligible() {
+    const total = questions().length;
+    if (!total) return [];
+    return participants().filter((item) => item.submitted_at && !item.winner_round && Number(item.score) >= total);
+  }
 
   function render() {
     const event = eventData();
@@ -216,7 +222,7 @@
     $("exportButton").disabled = !winnerList.length || state.drawing;
     const key = JSON.stringify([
       event.status, list.length, answered.length, winnerList, state.winner?.id,
-      state.centerView, state.videoMeta?.updatedAt || 0, Boolean(state.session)
+      state.centerView, state.videoMeta?.updatedAt || 0, Boolean(state.session), state.holdResult
     ]);
     if (key !== state.renderKey) {
       state.renderKey = key;
@@ -227,29 +233,96 @@
     }
   }
 
+  function hashString(value) {
+    let hash = 0;
+    for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+    return `${value.length}:${hash}`;
+  }
+
+  function renderMarquee(windowId, trackId, rowsHtml, emptyHtml) {
+    const win = $(windowId);
+    const track = $(trackId);
+    if (!rowsHtml) {
+      win.classList.add("is-empty");
+      win.classList.remove("is-marquee");
+      track.style.removeProperty("--marquee-duration");
+      track.innerHTML = emptyHtml;
+      track.dataset.signature = "empty";
+      return;
+    }
+    const signature = hashString(rowsHtml);
+    if (track.dataset.signature === signature && win.classList.contains("is-marquee")) return;
+    const count = (rowsHtml.match(/class="list-row/g) || []).length;
+    const content = count < 6 ? rowsHtml.repeat(Math.ceil(6 / Math.max(1, count))) : rowsHtml;
+    const displayCount = (content.match(/class="list-row/g) || []).length;
+    const duration = Math.max(14, Math.min(90, displayCount * 2.4));
+    track.style.setProperty("--marquee-duration", `${duration}s`);
+    track.innerHTML = `<div class="scroll-copy">${content}</div><div class="scroll-copy" aria-hidden="true">${content}</div>`;
+    track.dataset.signature = signature;
+    win.classList.remove("is-empty");
+    win.classList.add("is-marquee");
+  }
+
   function renderParticipantList() {
     const list = participants();
-    $("participantTrack").innerHTML = list.length ? list.map((item) => `
+    const total = questions().length;
+    const rows = list.length ? list.map((item) => {
+      const allCorrect = item.submitted_at && total > 0 && Number(item.score) >= total;
+      const tagClass = item.winner_round ? "is-winner" : allCorrect ? "is-pending" : item.submitted_at ? "is-ineligible" : "";
+      const tagText = item.winner_round ? "已中奖" : allCorrect ? "待抽奖" : item.submitted_at ? "未全对" : "未提交";
+      return `
       <div class="list-row">
         <span class="participant-code">${codeText(item.code)}</span>
-        <div class="list-copy"><strong>${item.submitted_at ? "已完成答题" : "等待答题"}</strong><span>${item.submitted_at ? `答对 ${item.score} / ${questions().length} 题` : "手机扫码参与"}</span></div>
-        <span class="row-tag ${item.winner_round ? "is-winner" : item.submitted_at ? "is-pending" : ""}">${item.winner_round ? "已中奖" : item.submitted_at ? "待抽奖" : "未提交"}</span>
-      </div>`).join("") : `<div class="empty-list"><i data-lucide="users-round"></i><strong>等待参与者进入</strong><span>开始活动后扫码分配四位编号</span></div>`;
+        <div class="list-copy"><strong>${item.submitted_at ? "已完成答题" : "等待答题"}</strong><span>${item.submitted_at ? `答对 ${item.score} / ${total} 题` : "手机扫码参与"}</span></div>
+        <span class="row-tag ${tagClass}">${tagText}</span>
+      </div>`;
+    }).join("") : "";
+    renderMarquee("participantScroll", "participantTrack", rows,
+      `<div class="empty-list"><i data-lucide="users-round"></i><strong>等待参与者进入</strong><span>开始活动后扫码分配四位编号</span></div>`);
   }
 
   function renderWinnerList() {
     const list = winners();
-    $("winnerTrack").innerHTML = list.length ? list.map((item) => `
-      <div class="list-row winner-code-row"><span class="list-index">${String(item.winner_round).padStart(2, "0")}</span><div class="list-copy"><strong class="winner-code">${codeText(item.code)}</strong><span>第 ${item.winner_round} 轮幸运参与者</span></div><span class="row-tag">已中奖</span></div>`).join("") : `<div class="empty-list"><i data-lucide="trophy"></i><strong>等待揭晓幸运编号</strong><span>中奖名单将在这里循环播放</span></div>`;
+    const rows = list.length ? list.map((item) => `
+      <div class="list-row winner-code-row"><span class="list-index">${String(item.winner_round).padStart(2, "0")}</span><div class="list-copy"><strong class="winner-code">${codeText(item.code)}</strong><span>第 ${item.winner_round} 轮幸运参与者</span></div><span class="row-tag">已中奖</span></div>`).join("") : "";
+    renderMarquee("winnerScroll", "winnerTrack", rows,
+      `<div class="empty-list"><i data-lucide="trophy"></i><strong>等待揭晓幸运编号</strong><span>中奖名单将在这里循环播放</span></div>`);
+  }
+
+  function isDrawPhase(event) {
+    if (event.status === "ended") return true;
+    if (event.status === "live" && event.ends_at && Date.now() >= new Date(event.ends_at).getTime()) return true;
+    return false;
+  }
+
+  function stopDrawNumberRoll() {
+    if (state.drawRollTimer) { clearInterval(state.drawRollTimer); state.drawRollTimer = 0; }
+  }
+
+  function startDrawNumberRoll() {
+    stopDrawNumberRoll();
+    const pool = eligible().map((item) => codeText(item.code));
+    if (!pool.length) return;
+    state.drawRollTimer = setInterval(() => {
+      const element = $("drawNumber");
+      if (!element || !element.isConnected) return stopDrawNumberRoll();
+      element.textContent = pool[Math.floor(Math.random() * pool.length)];
+    }, 140);
   }
 
   function renderStage() {
+    stopDrawNumberRoll();
     if (state.drawing) return;
     if (state.centerView === "video") {
       renderVideoStage();
       return;
     }
     const event = eventData();
+    if (state.holdResult && state.winner && event.status !== "draft") {
+      renderResultStage();
+      window.lucide?.createIcons();
+      return;
+    }
     if (event.status === "draft") {
       $("stageBody").innerHTML = `
         <div class="stage-view ready-view">
@@ -257,9 +330,9 @@
           <p class="stage-subtitle">已配置 ${questions().length} / ${event.question_count} 道题 · 答题限时 ${event.time_limit} 秒</p>
           <div class="draw-medallion"><i data-lucide="settings-2"></i></div>
           <button class="continue-button" data-action="settings" type="button"><i data-lucide="settings-2"></i>配置题目与时间</button>
-          <p class="stage-note">可先导入参与名单，开始活动后由手机扫码加入</p>
+          <p class="stage-note">仅全部答对的参与者可进入抽奖池</p>
         </div>`;
-    } else if (event.status === "live") {
+    } else if (event.status === "live" && !isDrawPhase(event)) {
       const left = Math.max(0, Math.ceil((new Date(event.ends_at) - Date.now()) / 1000));
       $("stageBody").innerHTML = `
         <div class="stage-view ready-view live-stage">
@@ -268,19 +341,47 @@
           <p class="stage-subtitle">打开手机相机扫码，获取四位随机编号</p>
           <div class="live-stats"><span><strong>${participants().length}</strong> 已参与</span><span><strong>${submitted().length}</strong> 已提交</span><span><strong id="liveCountdown">${left}</strong> 剩余秒数</span></div>
           ${state.winner ? `<div class="last-winner"><span>第 ${state.winner.winner_round} 轮中奖编号</span><strong>${codeText(state.winner.code)}</strong></div>` : ""}
+          <p class="stage-note">仅全部答对的参与者可进入抽奖池</p>
           <button class="draw-button" data-action="draw" type="button" ${eligible().length ? "" : "disabled"}><i data-lucide="trophy"></i>抽取幸运编号</button>
         </div>`;
       drawQr();
     } else {
-      $("stageBody").innerHTML = `
-        <div class="stage-view ready-view">
-          <p class="stage-kicker">ACTIVITY COMPLETE</p><h2 class="stage-title">答题已结束</h2>
-          <p class="stage-subtitle">手机端可继续查看本人是否中奖</p>
-          ${state.winner ? `<div class="winner-content"><span class="winner-crown"><i data-lucide="crown"></i></span><p class="stage-kicker">CONGRATULATIONS</p><p class="winner-name">${codeText(state.winner.code)}</p><span class="winner-status-large">第 ${state.winner.winner_round} 轮中奖编号</span></div>` : `<div class="draw-medallion"><i data-lucide="badge-check"></i></div>`}
-          <button class="continue-button" data-action="status-help" type="button"><i data-lucide="smartphone"></i>手机查看中奖结果</button>
-        </div>`;
+      renderDrawStage();
+      startDrawNumberRoll();
     }
     window.lucide?.createIcons();
+  }
+
+  function renderDrawStage() {
+    const pool = eligible();
+    const winner = state.winner;
+    const displayCode = winner ? codeText(winner.code) : (pool.length ? "----" : "----");
+    $("stageBody").innerHTML = `
+      <div class="stage-view draw-stage-view">
+        <p class="stage-kicker">LUCKY DRAW</p>
+        <h2 class="stage-title">${winner ? "本轮中奖编号" : "现场抽奖"}</h2>
+        <div class="draw-number-wrap">
+          <span class="draw-number-label">${winner ? `第 ${winner.winner_round} 轮中奖编号` : "抽奖编号"}</span>
+          <div class="draw-number ${winner ? "is-result" : ""}" id="drawNumber">${displayCode}</div>
+          <span class="draw-number-hint">${winner ? "恭喜以上编号获得者" : "答题时间已结束，二维码已关闭 · 编号滚动中"}</span>
+        </div>
+        <div class="draw-stage-stats"><span><strong>${pool.length}</strong> 位全部答对，可参与抽奖</span><span><strong>${winners().length}</strong> 位已中奖</span></div>
+        <button class="draw-button" data-action="draw" type="button" ${pool.length ? "" : "disabled"}><i data-lucide="trophy"></i>抽取幸运编号</button>
+        <p class="stage-note">仅全部答对的参与者可进入抽奖池 · 抽奖以大屏显示的四位编号为准</p>
+      </div>`;
+  }
+
+  function renderResultStage() {
+    const winner = state.winner;
+    const poolCount = eligible().length;
+    $("stageBody").innerHTML = `
+      <div class="stage-view drawing-view is-result no-anim">
+        <p class="stage-kicker">CONGRATULATIONS</p>
+        <h2 class="stage-title">恭喜幸运编号</h2>
+        <div class="rolling-window"><div class="rolling-name is-final" id="rollingName">${codeText(winner.code)}</div></div>
+        <p class="drawing-meta">第 ${winner.winner_round} 轮中奖编号 · 从全部答对的参与者中抽出</p>
+        <button class="draw-button" data-action="draw" type="button" ${poolCount ? "" : "disabled"}><i data-lucide="trophy"></i>继续抽取下一轮</button>
+      </div>`;
   }
 
   function setCenterView(view) {
@@ -502,7 +603,9 @@
 
   async function drawWinner() {
     if (state.drawing || !eligible().length) return;
+    stopDrawNumberRoll();
     state.drawing = true;
+    state.holdResult = false;
     $("startActivityButton").disabled = true;
     $("finishActivityButton").disabled = true;
     $("resetActivityButton").disabled = true;
@@ -510,7 +613,7 @@
     $("clearWinnersButton").disabled = true;
     $("exportButton").disabled = true;
     const pool = eligible().map((item) => codeText(item.code));
-    $("stageBody").innerHTML = `<div class="stage-view drawing-view"><p class="stage-kicker">DRAWING NOW</p><h2 class="stage-title">正在抽取幸运编号</h2><div class="rolling-window"><div class="rolling-name is-rolling" id="rollingName">----</div></div><p class="drawing-meta">从 ${pool.length} 位已答题且未中奖的参与者中抽取</p></div>`;
+    $("stageBody").innerHTML = `<div class="stage-view drawing-view"><p class="stage-kicker">DRAWING NOW</p><h2 class="stage-title">正在抽取幸运编号</h2><div class="rolling-window"><div class="rolling-name is-rolling" id="rollingName">----</div></div><p class="drawing-meta">从 ${pool.length} 位全部答对且未中奖的参与者中抽取</p></div>`;
     try {
       const { data, error } = await DebateDB.getClient().rpc("debate_draw_winner");
       if (error) throw error;
@@ -523,13 +626,34 @@
         rolling.textContent = pool[Math.floor(Math.random() * pool.length)];
         await new Promise((resolve) => setTimeout(resolve, 70));
       }
+      if (rolling) {
+        rolling.textContent = codeText(selected.code);
+        rolling.classList.remove("is-rolling");
+        rolling.classList.add("is-final");
+      }
+      const view = $("stageBody").querySelector(".drawing-view");
+      if (view) {
+        view.classList.add("is-result", "no-anim");
+        const kicker = view.querySelector(".stage-kicker");
+        const title = view.querySelector(".stage-title");
+        const meta = view.querySelector(".drawing-meta");
+        if (kicker) kicker.textContent = "CONGRATULATIONS";
+        if (title) title.textContent = "恭喜幸运编号";
+        if (meta) meta.textContent = `第 ${selected.winner_round} 轮中奖编号 · 从全部答对的参与者中抽出`;
+        const next = document.createElement("button");
+        next.className = "draw-button";
+        next.type = "button";
+        next.dataset.action = "draw";
+        next.innerHTML = `<i data-lucide="trophy"></i>继续抽取下一轮`;
+        view.appendChild(next);
+        window.lucide?.createIcons();
+      }
       state.winner = selected;
+      state.holdResult = true;
       state.drawing = false;
-      await refresh();
-      state.renderKey = "";
-      render();
       launchConfetti();
       toast(`中奖编号：${codeText(selected.code)}`, "success");
+      await refresh();
     } catch (error) {
       state.drawing = false;
       toast(DebateDB.friendlyError(error), "error");
@@ -796,6 +920,8 @@
       const { error } = await DebateDB.getClient().rpc("debate_start_activity");
       if (error) throw error;
       state.winner = null;
+      state.holdResult = false;
+      stopDrawNumberRoll();
       await refresh();
       state.renderKey = "";
       render();
@@ -823,6 +949,8 @@
       const { error } = await DebateDB.getClient().rpc("debate_reset_activity");
       if (error) throw error;
       state.winner = null;
+      state.holdResult = false;
+      stopDrawNumberRoll();
       await refresh();
       state.renderKey = "";
       render();
@@ -837,6 +965,8 @@
       const { error } = await DebateDB.getClient().rpc("debate_clear_winners");
       if (error) throw error;
       state.winner = null;
+      state.holdResult = false;
+      stopDrawNumberRoll();
       await refresh();
       state.renderKey = "";
       render();
@@ -889,8 +1019,15 @@
       $("clockDate").textContent = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }).format(now);
       $("clockTime").textContent = now.toLocaleTimeString("zh-CN", { hour12: false });
       const countdown = $("liveCountdown");
-      const endsAt = eventData().ends_at;
+      const event = eventData();
+      const endsAt = event.ends_at;
       if (countdown && endsAt) countdown.textContent = String(Math.max(0, Math.ceil((new Date(endsAt) - now) / 1000)));
+      if (!state.drawing && !state.holdResult && state.centerView === "lottery"
+          && event.status === "live" && endsAt && now.getTime() >= new Date(endsAt).getTime()
+          && $("stageBody").querySelector(".qr-wrap")) {
+        state.renderKey = "";
+        render();
+      }
     };
     update();
     state.clockTimer = setInterval(update, 1000);

@@ -206,3 +206,77 @@ select option { background: #0c2748; }
   .qr-wrap img, .qr-wrap canvas { width: 120px !important; height: 120px !important; }
   .draw-medallion { width: 65px; height: 65px; margin-block: 15px; }
 }
+
+/* ===== 参与者 / 中奖名单：编号无缝滚动播放 ===== */
+.scroll-window.is-marquee .scroll-track {
+  display: flex;
+  flex-direction: column;
+  animation: debate-marquee var(--marquee-duration, 24s) linear infinite;
+}
+.scroll-window.is-marquee .scroll-copy {
+  flex: 0 0 auto;
+  padding-bottom: 6px;
+}
+.scroll-window.is-marquee:hover .scroll-track { animation-play-state: paused; }
+.scroll-window.is-empty { mask-image: none; }
+.scroll-window.is-empty .scroll-track { display: block; height: 100%; animation: none; }
+@keyframes debate-marquee {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-50%); }
+}
+.row-tag.is-ineligible { color: #dca6a6; background: rgba(214,116,116,.11); }
+
+/* ===== 答题时间耗尽：关闭二维码，抽奖编号放大居中 ===== */
+.draw-stage-view { width: 100%; max-width: none; gap: 0; justify-content: safe center; }
+.draw-number-wrap {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  margin: clamp(8px, 1.6vh, 20px) 0;
+  padding: clamp(12px, 2vh, 24px) clamp(28px, 6vw, 88px);
+  border: 1px solid rgba(233,196,106,.32); border-radius: 20px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(233,196,106,.14), rgba(3,17,34,.42) 72%);
+  box-shadow: 0 0 60px rgba(233,196,106,.13);
+}
+.draw-number-label { color: var(--gold); font-size: 11px; letter-spacing: .24em; }
+.draw-number {
+  color: var(--gold-light); font-size: clamp(84px, 13vw, 190px); font-weight: 700;
+  letter-spacing: .1em; line-height: 1.05; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 48px rgba(233,196,106,.38);
+}
+.draw-number.is-result { color: #fff4d6; text-shadow: 0 0 72px rgba(233,196,106,.6); }
+.draw-number-hint { color: var(--muted); font-size: 11px; }
+.draw-stage-stats { display: flex; gap: 26px; margin: 2px 0 12px; color: var(--muted); font-size: 12px; }
+.draw-stage-stats strong { color: var(--gold-light); font-size: 20px; margin-right: 3px; }
+.draw-stage-view .draw-button { margin-top: 2px; }
+.draw-stage-view .stage-note { margin-top: 8px; }
+
+/* ===== 抽奖最后一帧：定格最终中奖结果，不再重绘或跳动 ===== */
+.drawing-view.is-result { width: 100%; max-width: none; justify-content: safe center; }
+.drawing-view.is-result .rolling-window {
+  width: min(94%, 900px); min-height: clamp(140px, 24vh, 240px);
+  margin: clamp(14px, 3vh, 34px) 0; padding: clamp(14px, 2.5vh, 28px);
+  border-color: rgba(233,196,106,.38);
+  background: radial-gradient(ellipse at 50% 50%, rgba(233,196,106,.12), rgba(3,17,34,.34) 70%);
+}
+.drawing-view.is-result .rolling-name {
+  color: #fff4d6; font-size: clamp(72px, 11vw, 160px); letter-spacing: .14em;
+  text-shadow: 0 0 64px rgba(233,196,106,.55);
+}
+.rolling-name.is-final { filter: none; animation: none; }
+.drawing-view.no-anim, .drawing-view.no-anim * { animation: none !important; transition: none !important; }
+
+.draw-stage-view, .drawing-view.is-result { padding-block: 14px; }
+.stage-body { scrollbar-width: none; }
+.stage-body::-webkit-scrollbar { width: 0; height: 0; display: none; }
+@media (max-height: 800px) and (min-width: 768px) {
+  .draw-stage-view { padding-block: 12px; }
+  .draw-stage-view .stage-title { font-size: clamp(20px, 2vw, 28px); }
+  .draw-number { font-size: clamp(60px, 9vw, 118px); }
+  .draw-number-wrap { margin-block: 6px; padding-block: 10px; padding-inline: clamp(20px, 4vw, 56px); }
+  .draw-number-wrap { gap: 5px; }
+  .draw-stage-stats { margin: 0 0 9px; }
+  .draw-stage-view .stage-note { margin-top: 6px; font-size: 10px; }
+  .draw-stage-view .draw-button, .drawing-view.is-result .draw-button { min-height: 40px; padding: 8px 22px; font-size: 13px; }
+  .drawing-view.is-result .stage-title { font-size: 22px; }
+  .drawing-view.is-result .rolling-window { min-height: clamp(105px, 18vh, 170px); margin-block: 10px; padding-block: 10px; }
+  .drawing-view.is-result .rolling-name { font-size: clamp(58px, 8vw, 110px); }
+}

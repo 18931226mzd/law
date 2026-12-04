@@ -62,7 +62,7 @@
         <footer class="stage-footer">
           <div class="stat-block"><span>待抽奖</span><strong id="eligibleCount">0</strong></div><div class="stat-rule"></div>
           <div class="stat-block"><span>已中奖</span><strong id="winnerCount">0</strong></div><div class="stat-rule"></div>
-          <div class="stat-block"><span>答题时长</span><strong id="timeLimitLabel">120<small>秒</small></strong></div>
+          <div class="stat-block"><span>答题时长</span><strong id="timeLimitLabel">180<small>秒</small></strong></div>
         </footer>
       </section>
 
@@ -89,7 +89,7 @@
     <form id="settingsForm" novalidate>
       <div class="settings-grid">
         <label>本场题目数量<select id="questionCountInput"><option value="1">1 道题</option><option value="2">2 道题</option><option value="3" selected>3 道题</option></select></label>
-        <label>答题时间限制（秒）<input id="timeLimitInput" type="number" min="1" max="180" value="120" required /></label>
+        <label>答题时间限制（秒）<input id="timeLimitInput" type="number" min="1" max="180" value="180" required /></label>
       </div>
       <p class="settings-hint" id="settingsStatusNote">最多 3 道题，答题时间最长 180 秒。活动开始后不可修改。</p>
       <div id="questionEditors"></div>

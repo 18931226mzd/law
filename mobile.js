@@ -5,6 +5,7 @@
   const state = {
     token: "", code: null, questions: [], total: 0, answers: {}, index: 0,
     endsAt: null, submitted: false, score: 0, winnerRound: null,
+    allCorrect: false, eligible: false,
     phase: "loading", busy: false, timer: 0, statusTimer: 0, toastTimer: 0
   };
   const $ = (id) => document.getElementById(id);
@@ -80,6 +81,12 @@
     state.score = Number(data.score || 0);
     state.total = Number(data.total || 0);
     state.winnerRound = data.winner_round || null;
+    state.allCorrect = data.all_correct === undefined
+      ? state.total > 0 && state.submitted && state.score >= state.total
+      : Boolean(data.all_correct);
+    state.eligible = data.eligible === undefined
+      ? state.allCorrect && !state.winnerRound
+      : Boolean(data.eligible);
   }
 
   function renderReady() {
@@ -166,7 +173,10 @@
       const { data, error } = await DebateDB.getClient().rpc("debate_submit_answers", { p_token: state.token, p_answers: state.answers });
       if (error) throw error;
       state.code = data.code;
-      state.score = data.score;
+      state.score = Number(data.score || 0);
+      state.total = Number(data.total || state.questions.length || 0);
+      state.allCorrect = state.total > 0 && state.score >= state.total;
+      state.eligible = state.allCorrect;
       state.submitted = true;
       state.phase = "result";
       renderResult();
@@ -187,15 +197,29 @@
   function renderResult() {
     clearInterval(state.timer);
     state.phase = "result";
-    setPill(state.winnerRound ? "已中奖" : "查看结果", Boolean(state.winnerRound));
     const win = Boolean(state.winnerRound);
+    const total = Number(state.total || state.questions.length || 0);
+    const allCorrect = state.allCorrect || (total > 0 && Number(state.score) >= total);
+    const missed = !allCorrect;
+    setPill(win ? "已中奖" : missed ? "未中奖" : "等待抽奖", win);
+    const iconClass = win ? "win" : missed ? "miss" : "wait";
+    const icon = win ? "★" : missed ? "✕" : "✓";
+    const title = win ? "恭喜您，已中奖"
+      : missed ? "很遗憾未全部答对，谢谢您的参与"
+        : "答题提交成功";
+    const message = win
+      ? `你获得第 ${escapeHtml(String(state.winnerRound))} 轮幸运奖项，请以大屏显示的编号为准。`
+      : missed
+        ? `你答对 ${state.score} / ${total || "—"} 题，仅全部答对的参与者可参与抽奖。`
+        : "答案已提交且全部答对，请保持此页面，中奖结果将自动更新。";
+    const statusText = win ? "已中奖" : missed ? "未参与抽奖" : "等待抽奖";
     app.innerHTML = `
-      <section class="card result-card">
-        <div class="result-icon ${win ? "win" : "wait"}">${win ? "★" : "✓"}</div>
-        <h2>${win ? "恭喜你，中奖了！" : "答题提交成功"}</h2>
-        <p>${win ? `你获得第 ${state.winnerRound} 轮幸运奖项，请以大屏显示的编号为准。` : "答案已提交，请保持此页面，中奖结果将自动更新。"}</p>
+      <section class="card result-card ${win ? "is-win" : missed ? "is-miss" : ""}">
+        <div class="result-icon ${iconClass}">${icon}</div>
+        <h2 class="${missed ? "is-long" : ""}">${title}</h2>
+        <p>${message}</p>
         <div class="result-code">${codeText(state.code)}</div>
-        <div class="score-row"><div><span>答对题数</span><strong>${state.score} / ${state.total || state.questions.length || "—"}</strong></div><div><span>中奖状态</span><strong>${win ? "已中奖" : "等待抽奖"}</strong></div></div>
+        <div class="score-row"><div><span>答对题数</span><strong>${state.score} / ${total || "—"}</strong></div><div><span>中奖状态</span><strong>${statusText}</strong></div></div>
         <button class="secondary-button" id="refreshStatusButton" type="button">刷新中奖结果</button>
         <p class="status-note">请勿清除浏览器数据或更换手机，否则无法查询本机参与记录。</p>
       </section>`;

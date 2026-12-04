@@ -56,6 +56,11 @@ button { cursor: pointer; }
 .score-row strong { font-size: 22px; font-weight: 600; }
 .result-card .secondary-button { margin-top: 22px; }
 .status-note { margin-top: 15px !important; font-size: 11px !important; color: #718aa5 !important; }
+.result-icon.miss { color: #9fb3cc; background: rgba(159, 179, 204, .1); }
+.result-card h2.is-long { font-size: 19px; line-height: 1.5; }
+.result-card.is-win h2 { color: var(--gold); }
+.result-card.is-miss .result-code { color: #a9bdd4; }
+.result-card.is-miss .score-row strong { color: #b9c9dc; }
 .mobile-footer { padding-top: 18px; color: #617b98; text-align: center; font-size: 10px; }
 .loading-card { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; color: var(--muted); font-size: 13px; }
 .spinner { width: 30px; height: 30px; border: 2px solid rgba(233,196,106,.2); border-top-color: var(--gold); border-radius: 50%; animation: spin .8s linear infinite; }

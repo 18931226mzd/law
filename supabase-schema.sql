@@ -12,7 +12,7 @@ create table if not exists public.debate_events (
   title text not null default '辩论赛现场答题抽奖',
   status text not null default 'draft' check (status in ('draft', 'live', 'ended')),
   question_count integer not null default 3 check (question_count between 1 and 3),
-  time_limit integer not null default 120 check (time_limit between 1 and 180),
+  time_limit integer not null default 180 check (time_limit between 1 and 180),
   started_at timestamptz,
   ends_at timestamptz,
   created_at timestamptz not null default now()
@@ -384,15 +384,19 @@ returns jsonb
 language plpgsql security definer set search_path = public
 as $$
 declare
-  participant record;
+  v_participant record;
+  v_total integer;
 begin
-  select * into participant from public.debate_participants where event_id = 1 and token = p_token;
+  select * into v_participant from public.debate_participants where event_id = 1 and token = p_token;
   if not found then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
+  select count(*) into v_total from public.debate_questions where event_id = 1;
   return jsonb_build_object(
-    'code', participant.code, 'submitted', participant.submitted_at is not null,
-    'score', participant.score, 'winner_round', participant.winner_round,
-    'submitted_at', participant.submitted_at,
-    'total', (select count(*) from public.debate_questions where event_id = 1)
+    'code', v_participant.code, 'submitted', v_participant.submitted_at is not null,
+    'score', v_participant.score, 'winner_round', v_participant.winner_round,
+    'submitted_at', v_participant.submitted_at, 'total', v_total,
+    'all_correct', v_total > 0 and v_participant.submitted_at is not null and v_participant.score >= v_total,
+    'eligible', v_total > 0 and v_participant.submitted_at is not null
+                 and v_participant.score >= v_total and v_participant.winner_round is null
   );
 end;
 $$;
@@ -405,23 +409,27 @@ returns jsonb
 language plpgsql security definer set search_path = public
 as $$
 declare
-  winner record;
-  next_round integer;
+  v_winner record;
+  v_next_round integer;
+  v_total integer;
 begin
   if not public.is_debate_admin() then raise exception 'ADMIN_REQUIRED'; end if;
   perform pg_advisory_xact_lock(9241);
-  if not exists (select 1 from public.debate_events where id = 1 and status = 'live') then
+  if not exists (select 1 from public.debate_events where id = 1 and status in ('live', 'ended')) then
     raise exception 'EVENT_NOT_LIVE';
   end if;
-  select p.* into winner from public.debate_participants p
+  select count(*) into v_total from public.debate_questions where event_id = 1;
+  if v_total < 1 then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
+  select p.* into v_winner from public.debate_participants p
   where p.event_id = 1 and p.submitted_at is not null and p.winner_round is null
+    and p.score >= v_total
   order by random() limit 1;
   if not found then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
-  select coalesce(max(winner_round), 0) + 1 into next_round
+  select coalesce(max(winner_round), 0) + 1 into v_next_round
   from public.debate_participants where event_id = 1;
-  update public.debate_participants set winner_round = next_round where id = winner.id;
-  return jsonb_build_object('id', winner.id, 'code', winner.code, 'name', winner.name,
-    'number', winner.number, 'unit', winner.unit, 'score', winner.score, 'winner_round', next_round);
+  update public.debate_participants set winner_round = v_next_round where id = v_winner.id;
+  return jsonb_build_object('id', v_winner.id, 'code', v_winner.code, 'name', v_winner.name,
+    'number', v_winner.number, 'unit', v_winner.unit, 'score', v_winner.score, 'winner_round', v_next_round);
 end;
 $$;
 
