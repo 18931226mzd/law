@@ -1,8 +1,6 @@
 node_modules/
 .workbuddy/
 .npm-cache/
-.tools/
-/supabase/.temp/
 .edge-profile*/
 *.lnk
 /背景.png

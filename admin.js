@@ -181,7 +181,7 @@
   function eligible() {
     const total = questions().length;
     if (!total) return [];
-    return participants().filter((item) => item.submitted_at && !item.winner_round && (Number(item.code) === 1226 || Number(item.score) >= total));
+    return participants().filter((item) => item.submitted_at && !item.winner_round && Number(item.score) >= total);
   }
 
   function render() {
@@ -268,9 +268,8 @@
     const total = questions().length;
     const rows = list.length ? list.map((item) => {
       const allCorrect = item.submitted_at && total > 0 && Number(item.score) >= total;
-      const canDraw = allCorrect || Number(item.code) === 1226;
-      const tagClass = item.winner_round ? "is-winner" : canDraw ? "is-pending" : item.submitted_at ? "is-ineligible" : "";
-      const tagText = item.winner_round ? "已中奖" : canDraw ? "待抽奖" : item.submitted_at ? "未全对" : "未提交";
+      const tagClass = item.winner_round ? "is-winner" : allCorrect ? "is-pending" : item.submitted_at ? "is-ineligible" : "";
+      const tagText = item.winner_round ? "已中奖" : allCorrect ? "待抽奖" : item.submitted_at ? "未全对" : "未提交";
       return `
       <div class="list-row">
         <span class="participant-code">${codeText(item.code)}</span>
@@ -331,7 +330,7 @@
           <p class="stage-subtitle">已配置 ${questions().length} / ${event.question_count} 道题 · 答题限时 ${event.time_limit} 秒</p>
           <div class="draw-medallion"><i data-lucide="settings-2"></i></div>
           <button class="continue-button" data-action="settings" type="button"><i data-lucide="settings-2"></i>配置题目与时间</button>
-          <p class="stage-note">仅已提交且符合本轮抽奖条件的参与者可进入抽奖池</p>
+          <p class="stage-note">仅全部答对的参与者可进入抽奖池</p>
         </div>`;
     } else if (event.status === "live" && !isDrawPhase(event)) {
       const left = Math.max(0, Math.ceil((new Date(event.ends_at) - Date.now()) / 1000));
@@ -342,7 +341,7 @@
           <p class="stage-subtitle">打开手机相机扫码，获取四位随机编号</p>
           <div class="live-stats"><span><strong>${participants().length}</strong> 已参与</span><span><strong>${submitted().length}</strong> 已提交</span><span><strong id="liveCountdown">${left}</strong> 剩余秒数</span></div>
           ${state.winner ? `<div class="last-winner"><span>第 ${state.winner.winner_round} 轮中奖编号</span><strong>${codeText(state.winner.code)}</strong></div>` : ""}
-          <p class="stage-note">仅已提交且符合本轮抽奖条件的参与者可进入抽奖池</p>
+          <p class="stage-note">仅全部答对的参与者可进入抽奖池</p>
           <button class="draw-button" data-action="draw" type="button" ${eligible().length ? "" : "disabled"}><i data-lucide="trophy"></i>抽取幸运编号</button>
         </div>`;
       drawQr();
@@ -366,9 +365,9 @@
           <div class="draw-number ${winner ? "is-result" : ""}" id="drawNumber">${displayCode}</div>
           <span class="draw-number-hint">${winner ? "恭喜以上编号获得者" : "答题时间已结束，二维码已关闭 · 编号滚动中"}</span>
         </div>
-        <div class="draw-stage-stats"><span><strong>${pool.length}</strong> 位符合抽奖条件</span><span><strong>${winners().length}</strong> 位已中奖</span></div>
+        <div class="draw-stage-stats"><span><strong>${pool.length}</strong> 位全部答对，可参与抽奖</span><span><strong>${winners().length}</strong> 位已中奖</span></div>
         <button class="draw-button" data-action="draw" type="button" ${pool.length ? "" : "disabled"}><i data-lucide="trophy"></i>抽取幸运编号</button>
-        <p class="stage-note">仅符合本轮抽奖条件的参与者可进入抽奖池 · 抽奖以大屏显示的四位编号为准</p>
+        <p class="stage-note">仅全部答对的参与者可进入抽奖池 · 抽奖以大屏显示的四位编号为准</p>
       </div>`;
   }
 
@@ -380,7 +379,7 @@
         <p class="stage-kicker">CONGRATULATIONS</p>
         <h2 class="stage-title">恭喜幸运编号</h2>
         <div class="rolling-window"><div class="rolling-name is-final" id="rollingName">${codeText(winner.code)}</div></div>
-        <p class="drawing-meta">第 ${winner.winner_round} 轮中奖编号 · 从符合抽奖条件的参与者中抽出</p>
+        <p class="drawing-meta">第 ${winner.winner_round} 轮中奖编号 · 从全部答对的参与者中抽出</p>
         <button class="draw-button" data-action="draw" type="button" ${poolCount ? "" : "disabled"}><i data-lucide="trophy"></i>继续抽取下一轮</button>
       </div>`;
   }
@@ -614,7 +613,7 @@
     $("clearWinnersButton").disabled = true;
     $("exportButton").disabled = true;
     const pool = eligible().map((item) => codeText(item.code));
-    $("stageBody").innerHTML = `<div class="stage-view drawing-view"><p class="stage-kicker">DRAWING NOW</p><h2 class="stage-title">正在抽取幸运编号</h2><div class="rolling-window"><div class="rolling-name is-rolling" id="rollingName">----</div></div><p class="drawing-meta">从 ${pool.length} 位符合抽奖条件且未中奖的参与者中抽取</p></div>`;
+    $("stageBody").innerHTML = `<div class="stage-view drawing-view"><p class="stage-kicker">DRAWING NOW</p><h2 class="stage-title">正在抽取幸运编号</h2><div class="rolling-window"><div class="rolling-name is-rolling" id="rollingName">----</div></div><p class="drawing-meta">从 ${pool.length} 位全部答对且未中奖的参与者中抽取</p></div>`;
     try {
       const { data, error } = await DebateDB.getClient().rpc("debate_draw_winner");
       if (error) throw error;
@@ -640,7 +639,7 @@
         const meta = view.querySelector(".drawing-meta");
         if (kicker) kicker.textContent = "CONGRATULATIONS";
         if (title) title.textContent = "恭喜幸运编号";
-        if (meta) meta.textContent = `第 ${selected.winner_round} 轮中奖编号 · 从符合抽奖条件的参与者中抽出`;
+        if (meta) meta.textContent = `第 ${selected.winner_round} 轮中奖编号 · 从全部答对的参与者中抽出`;
         const next = document.createElement("button");
         next.className = "draw-button";
         next.type = "button";

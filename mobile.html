@@ -12,7 +12,7 @@
 <body>
   <div class="mobile-shell">
     <header class="mobile-header">
-      <img src="assets/emblem.jpg" alt="法律系系徽" id="mobileEmblem" draggable="false" />
+      <img src="assets/emblem.jpg" alt="法律系系徽" />
       <div><p>长治学院法律系</p><h1>辩论赛现场答题</h1></div>
       <span class="live-pill" id="livePill">连接中</span>
     </header>
@@ -20,15 +20,6 @@
       <div class="loading-card"><div class="spinner"></div><p>正在连接现场活动…</p></div>
     </main>
     <footer class="mobile-footer">扫码参与 · 以四位编号为准 · 请勿刷新或关闭页面</footer>
-  </div>
-  <div class="code-editor" id="codeEditor" hidden>
-    <form class="code-editor-panel" id="codeEditorForm">
-      <input class="code-editor-input" id="codeEditorInput" type="tel" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" aria-label="四位编号" />
-      <div class="code-editor-actions">
-        <button class="secondary-button" id="codeEditorCancel" type="button">取消</button>
-        <button class="primary-button" id="codeEditorSave" type="submit">确认</button>
-      </div>
-    </form>
   </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="vendor/supabase.js"></script>
