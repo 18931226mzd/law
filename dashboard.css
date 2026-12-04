@@ -51,6 +51,17 @@ button:disabled { opacity: .42; cursor: not-allowed; }
 .panel-meta svg { width: 13px; height: 13px; }
 .scroll-window { position: relative; flex: 1; min-height: 0; margin: 0 10px; overflow: hidden; mask-image: linear-gradient(transparent, #000 5%, #000 95%, transparent); }
 .scroll-track { will-change: transform; }
+.scroll-particles {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: .82;
+}
+.scroll-window .scroll-track { position: relative; z-index: 1; }
+.winner-scroll .scroll-particles { opacity: .7; }
 .scroll-copy { display: flex; flex-direction: column; gap: 6px; }
 .list-row { display: flex; align-items: center; gap: 11px; min-height: 58px; padding: 9px 10px; border: 1px solid rgba(166,199,236,.09); border-radius: 10px; background: rgba(255,255,255,.035); }
 .list-index { width: 24px; color: #6d88a8; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }

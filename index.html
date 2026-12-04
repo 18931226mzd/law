@@ -36,7 +36,10 @@
       <aside class="side-panel participant-panel">
         <header class="panel-header"><div><p class="panel-kicker">PARTICIPANTS</p><h2>参与编号</h2></div><span class="count-pill"><strong id="participantCount">0</strong> 人</span></header>
         <div class="panel-meta"><span><i data-lucide="hash"></i>四位随机编号</span><span id="answerProgress">已答 0 / 0</span></div>
-        <div class="scroll-window" id="participantScroll"><div class="scroll-track" id="participantTrack"></div></div>
+        <div class="scroll-window" id="participantScroll">
+          <canvas class="scroll-particles" id="participantParticles" aria-hidden="true"></canvas>
+          <div class="scroll-track" id="participantTrack"></div>
+        </div>
         <footer class="panel-footer">
           <button class="action-button primary" id="settingsButton" type="button"><i data-lucide="settings-2"></i><span>活动设置</span></button>
         </footer>
@@ -69,7 +72,10 @@
       <aside class="side-panel winner-panel">
         <header class="panel-header"><div><p class="panel-kicker">WINNERS</p><h2>中奖名单</h2></div><span class="count-pill gold"><strong id="winnerPanelCount">0</strong> 人</span></header>
         <div class="panel-meta"><span><i data-lucide="trophy"></i>幸运编号</span><span>按编号领奖</span></div>
-        <div class="scroll-window winner-scroll" id="winnerScroll"><div class="scroll-track" id="winnerTrack"></div></div>
+        <div class="scroll-window winner-scroll" id="winnerScroll">
+          <canvas class="scroll-particles" id="winnerParticles" aria-hidden="true"></canvas>
+          <div class="scroll-track" id="winnerTrack"></div>
+        </div>
         <footer class="panel-footer">
           <button class="action-button" id="exportButton" type="button"><i data-lucide="download"></i><span>导出中奖名单</span></button>
           <button class="icon-button subtle danger" id="clearWinnersButton" type="button" title="清空中奖状态" aria-label="清空中奖状态"><i data-lucide="rotate-ccw"></i></button>
@@ -132,5 +138,6 @@
   <script src="config.js"></script>
   <script src="supabase-client.js"></script>
   <script src="admin.js"></script>
+  <script src="panel-particles.js"></script>
 </body>
 </html>
