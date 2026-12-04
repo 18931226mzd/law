@@ -124,8 +124,29 @@ button:disabled { opacity: .42; cursor: not-allowed; }
 .drop-message { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 50px 70px; border: 2px dashed rgba(233,196,106,.5); border-radius: 18px; color: var(--gold-light); }
 .drop-message svg { width: 42px; height: 42px; }
 .drop-message span { color: var(--muted); font-size: 12px; }
-.toast-region { position: fixed; z-index: 100; left: 50%; bottom: 30px; transform: translateX(-50%); pointer-events: none; }
-.toast { min-width: 220px; max-width: min(560px, 90vw); padding: 12px 20px; border: 1px solid var(--line); border-radius: 10px; background: #102c4d; color: #edf5ff; box-shadow: 0 12px 50px rgba(0,0,0,.35); text-align: center; font-size: 13px; }
+/* ===== 状态提醒弹窗：上方居中的紧凑小卡片 =====
+   styles.css 遗留 .toast-region 的 top:104px 与 .toast 的 26px 栅格列，
+   必须显式覆盖：否则 top/bottom 同时生效会把提示拉满全屏，文字被挤成竖排。 */
+.toast-region {
+  position: fixed; z-index: 100;
+  top: clamp(120px, 17vh, 235px); bottom: auto;
+  left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 9px;
+  width: min(305px, 78vw);
+  pointer-events: none;
+}
+.toast {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 150px;
+  padding: 20px 22px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: #102c4d; color: #edf5ff;
+  box-shadow: 0 12px 50px rgba(0,0,0,.35);
+  text-align: center; font-size: 17px; line-height: 1.7;
+  word-break: break-word;
+  animation: debate-toast-in 200ms ease both;
+}
+@keyframes debate-toast-in { from { opacity: 0; } to { opacity: 1; } }
 .toast.success { border-color: rgba(101,214,162,.45); }
 .toast.error { border-color: rgba(255,120,120,.55); background: #4d2028; }
 dialog { color: var(--ink); border: 1px solid rgba(166,199,236,.24); border-radius: 16px; background: linear-gradient(160deg, #102d50, #071a32); box-shadow: 0 30px 100px rgba(0,0,0,.5); }
