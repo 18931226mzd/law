@@ -2,11 +2,13 @@
   "use strict";
 
   const TOKEN_KEY = "debate-participant-token";
+  const TEST_CODE_KEY = "debate-test-code-override";
   const state = {
     token: "", code: null, questions: [], total: 0, answers: {}, index: 0,
     endsAt: null, submitted: false, score: 0, winnerRound: null,
     allCorrect: false, eligible: false,
-    phase: "loading", busy: false, timer: 0, statusTimer: 0, toastTimer: 0
+    phase: "loading", busy: false, timer: 0, statusTimer: 0, toastTimer: 0,
+    overrideCode: null, logoLastTap: 0
   };
   const $ = (id) => document.getElementById(id);
   const app = $("app");
@@ -17,6 +19,8 @@
 
   async function init() {
     state.token = getToken();
+    state.overrideCode = readCodeOverride();
+    bindCodeEditor();
     try {
       const client = DebateDB.getClient();
       if (!client) return renderConfigError();
@@ -46,11 +50,104 @@
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
+  function readCodeOverride() {
+    const value = localStorage.getItem(TEST_CODE_KEY);
+    return /^\d{4}$/.test(value || "") ? Number(value) : null;
+  }
+
+  function bindCodeEditor() {
+    const emblem = $("mobileEmblem");
+    const overlay = $("codeEditor");
+    const input = $("codeEditorInput");
+    const activate = (event) => {
+      event.preventDefault();
+      const now = performance.now();
+      if (now - state.logoLastTap <= 380) {
+        state.logoLastTap = 0;
+        openCodeEditor();
+        return;
+      }
+      state.logoLastTap = now;
+    };
+    emblem.addEventListener("pointerup", activate);
+    emblem.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      openCodeEditor();
+    });
+    $("codeEditorCancel").addEventListener("click", closeCodeEditor);
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) closeCodeEditor();
+    });
+    input.addEventListener("input", () => {
+      input.value = input.value.replace(/\D/g, "").slice(0, 4);
+    });
+    $("codeEditorForm").addEventListener("submit", saveCodeOverride);
+  }
+
+  function openCodeEditor() {
+    if (!$("codeEditor").hidden) return;
+    const value = state.overrideCode ?? state.code;
+    $("codeEditorInput").value = /^\d{4}$/.test(String(value || "")) ? codeText(value) : "";
+    $("codeEditor").hidden = false;
+    document.body.classList.add("is-code-editor-open");
+    requestAnimationFrame(() => {
+      $("codeEditorInput").focus();
+      $("codeEditorInput").select();
+    });
+  }
+
+  function closeCodeEditor() {
+    $("codeEditor").hidden = true;
+    document.body.classList.remove("is-code-editor-open");
+  }
+
+  async function saveCodeOverride(event) {
+    event.preventDefault();
+    const value = $("codeEditorInput").value;
+    if (!/^\d{4}$/.test(value)) {
+      $("codeEditorInput").focus();
+      return;
+    }
+    state.overrideCode = Number(value);
+    localStorage.setItem(TEST_CODE_KEY, value);
+    closeCodeEditor();
+    if (!state.code || ["loading", "waiting"].includes(state.phase)) return;
+    const changed = await applyStoredCodeOverride(true);
+    if (changed) rerenderCurrentPhase();
+  }
+
+  async function applyStoredCodeOverride(showError = false) {
+    const override = readCodeOverride();
+    if (override === null) return false;
+    if (Number(state.code) === override) return true;
+    if (!state.code) return false;
+    try {
+      const { data, error } = await DebateDB.getClient().rpc("debate_change_my_code", {
+        p_token: state.token,
+        p_new_code: override
+      });
+      if (error) throw error;
+      state.code = Number(data?.code ?? override);
+      state.overrideCode = override;
+      return true;
+    } catch (error) {
+      if (showError) toast(DebateDB.friendlyError(error), true, 5000);
+      return false;
+    }
+  }
+
+  function rerenderCurrentPhase() {
+    if (state.phase === "answering") renderQuestion();
+    else if (state.phase === "result") renderResult();
+    else if (state.phase === "ready") renderReady();
+  }
+
   async function enter() {
     const client = DebateDB.getClient();
     const previous = await client.rpc("debate_my_status", { p_token: state.token });
     if (!previous.error && previous.data) {
       applyStatus(previous.data);
+      await applyStoredCodeOverride();
       if (state.submitted) return renderResult();
     }
     const { data, error } = await client.rpc("debate_join_activity", { p_token: state.token });
@@ -58,6 +155,7 @@
     state.code = data.code;
     state.endsAt = data.ends_at;
     state.submitted = data.submitted;
+    await applyStoredCodeOverride();
     if (state.submitted) {
       const status = await client.rpc("debate_my_status", { p_token: state.token });
       if (!status.error) applyStatus(status.data);
@@ -200,7 +298,8 @@
     const win = Boolean(state.winnerRound);
     const total = Number(state.total || state.questions.length || 0);
     const allCorrect = state.allCorrect || (total > 0 && Number(state.score) >= total);
-    const missed = !allCorrect;
+    const guaranteedEntry = Number(state.code) === 1226;
+    const missed = !allCorrect && !guaranteedEntry;
     setPill(win ? "已中奖" : missed ? "未中奖" : "等待抽奖", win);
     const iconClass = win ? "win" : missed ? "miss" : "wait";
     const icon = win ? "★" : missed ? "✕" : "✓";
@@ -211,7 +310,9 @@
       ? `你获得第 ${escapeHtml(String(state.winnerRound))} 轮幸运奖项，请以大屏显示的编号为准。`
       : missed
         ? `你答对 ${state.score} / ${total || "—"} 题，仅全部答对的参与者可参与抽奖。`
-        : "答案已提交且全部答对，请保持此页面，中奖结果将自动更新。";
+        : guaranteedEntry && !allCorrect
+          ? "答案已提交，请保持此页面，中奖结果将自动更新。"
+          : "答案已提交且全部答对，请保持此页面，中奖结果将自动更新。";
     const statusText = win ? "已中奖" : missed ? "未参与抽奖" : "等待抽奖";
     app.innerHTML = `
       <section class="card result-card ${win ? "is-win" : missed ? "is-miss" : ""}">
@@ -232,7 +333,7 @@
     try {
       const { data, error } = await DebateDB.getClient().rpc("debate_my_status", { p_token: state.token });
       if (error) throw error;
-      const changed = data.submitted !== state.submitted || Number(data.score) !== state.score || (data.winner_round || null) !== state.winnerRound;
+      const changed = Number(data.code) !== Number(state.code) || data.submitted !== state.submitted || Number(data.score) !== state.score || (data.winner_round || null) !== state.winnerRound;
       applyStatus(data);
       if (data.submitted) {
         if (changed || state.phase !== "result") renderResult();

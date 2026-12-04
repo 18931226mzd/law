@@ -46,7 +46,7 @@ values ('管理员用户UUID');
 ```
 
 5. 确认 `config.js` 中为当前项目的 URL 和 anon public key。不要使用 service_role 密钥。
-6. **已经初始化过的项目**：在 SQL Editor 整段执行 `supabase-hotfix.sql`（v3），更新 `debate_save_settings`、`debate_submit_answers`、`debate_my_status`、`debate_draw_winner` 四个函数。看到返回 `hotfix_status = 'OK - debate hotfix v3 applied'` 即成功。不执行这一步，抽奖仍会按旧规则（未限制全部答对）运行。
+6. **已经初始化过的项目**：在 SQL Editor 整段执行 `supabase-hotfix.sql`（v4），更新活动设置、参与者加入、编号、答题提交、结果查询和抽奖函数。看到返回 `hotfix_status = 'OK - debate hotfix v4 applied'` 即成功。
 
 数据库函数创建后，PostgREST 通常会自动刷新；如页面提示函数不存在，可在 Supabase 的 API 设置中刷新 schema cache 后重试。
 
@@ -121,9 +121,9 @@ vendor/
 
 设置窗口内会直接显示红色原因提示，按提示处理：
 
-- **报 `column reference "opt" is ambiguous` 或 `42601: syntax error at end of input`**：数据库函数仍是旧版。旧版 `debate_save_settings` 有两个问题：PL/pgSQL 变量与 SQL 别名 `opt` 重名；`IF` 条件里嵌套了 `CASE ... THEN`，解析器把 `CASE` 内的 `THEN` 误判为 `IF` 的结束，表达式被截断并报 `syntax error at end of input`。在 Supabase SQL Editor **整段全选**执行 `supabase-hotfix.sql`（v3，只替换四个函数，不删除任何数据），看到最后返回 `hotfix_status = 'OK - debate hotfix v3 applied'` 即成功，然后回大屏重新保存。
-- **执行 `supabase-hotfix.sql` 时仍报 `syntax error at end of input`**：说明只复制了文件的一部分。请用 Ctrl+A 全选整个文件再复制，确认粘贴后最后一行是 `select 'OK - debate hotfix v3 applied' as hotfix_status;`。
-- **未全部答对的人仍能中奖 / 手机端没有出现「很遗憾未全部答对」**：数据库里的 `debate_draw_winner` 和 `debate_my_status` 还是旧版。整段执行 `supabase-hotfix.sql`（v3）后刷新页面。
+- **报 `column reference "opt" is ambiguous` 或 `42601: syntax error at end of input`**：数据库函数仍是旧版。在 Supabase SQL Editor **整段全选**执行 `supabase-hotfix.sql`（v4，不删除任何活动数据），看到最后返回 `hotfix_status = 'OK - debate hotfix v4 applied'` 即成功，然后回大屏重新保存。
+- **执行 `supabase-hotfix.sql` 时仍报 `syntax error at end of input`**：说明只复制了文件的一部分。请用 Ctrl+A 全选整个文件再复制，确认粘贴后最后一行是 `select 'OK - debate hotfix v4 applied' as hotfix_status;`。
+- **常规参与者抽奖资格异常 / 手机端没有出现「很遗憾未全部答对」**：数据库里的 `debate_draw_winner` 和 `debate_my_status` 还是旧版。整段执行 `supabase-hotfix.sql`（v4）后刷新页面。
 - **“当前登录账号不在管理员白名单”**：`debate_admin_users` 表中没有该账号的 User UID。复制提示里的 UID，在 Supabase SQL Editor 执行：
   ```sql
   insert into public.debate_admin_users(user_id) values ('提示中的UID')

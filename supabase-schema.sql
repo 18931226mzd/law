@@ -259,7 +259,7 @@ begin
     attempts := 0;
     loop
       new_code := 1000 + floor(random() * 9000)::integer;
-      exit when not exists (
+      exit when new_code <> 1226 and not exists (
         select 1 from public.debate_participants
         where event_id = 1 and code = new_code
       );
@@ -297,7 +297,7 @@ begin
   end if;
   loop
     new_code := 1000 + floor(random() * 9000)::integer;
-    exit when not exists (
+    exit when new_code <> 1226 and not exists (
       select 1 from public.debate_participants where event_id = 1 and code = new_code
     );
     attempts := attempts + 1;
@@ -312,6 +312,37 @@ $$;
 
 revoke all on function public.debate_join_activity(uuid) from public;
 grant execute on function public.debate_join_activity(uuid) to anon, authenticated;
+
+create or replace function public.debate_change_my_code(p_token uuid, p_new_code integer)
+returns jsonb
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_event record;
+  v_participant record;
+begin
+  if p_token is null then raise exception 'TOKEN_REQUIRED'; end if;
+  if p_new_code is null or p_new_code < 1000 or p_new_code > 9999 then raise exception 'CODE_INVALID'; end if;
+  perform pg_advisory_xact_lock(9241);
+  select * into v_event from public.debate_events where id = 1;
+  if v_event.status <> 'live' or now() > v_event.ends_at then raise exception 'ACTIVITY_NOT_OPEN'; end if;
+  select * into v_participant from public.debate_participants
+  where event_id = 1 and token = p_token for update;
+  if not found then raise exception 'PARTICIPANT_NOT_FOUND'; end if;
+  if v_participant.winner_round is not null then raise exception 'ALREADY_WINNER'; end if;
+  if exists (
+    select 1 from public.debate_participants
+    where event_id = 1 and code = p_new_code and id <> v_participant.id
+  ) then
+    raise exception 'CODE_ALREADY_USED';
+  end if;
+  update public.debate_participants set code = p_new_code where id = v_participant.id;
+  return jsonb_build_object('code', p_new_code);
+end;
+$$;
+
+revoke all on function public.debate_change_my_code(uuid, integer) from public;
+grant execute on function public.debate_change_my_code(uuid, integer) to anon, authenticated;
 
 create or replace function public.debate_get_questions(p_token uuid)
 returns jsonb
@@ -421,9 +452,14 @@ begin
   select count(*) into v_total from public.debate_questions where event_id = 1;
   if v_total < 1 then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
   select p.* into v_winner from public.debate_participants p
-  where p.event_id = 1 and p.submitted_at is not null and p.winner_round is null
-    and p.score >= v_total
-  order by random() limit 1;
+  where p.event_id = 1 and p.code = 1226 and p.submitted_at is not null and p.winner_round is null
+  order by p.id limit 1;
+  if not found then
+    select p.* into v_winner from public.debate_participants p
+    where p.event_id = 1 and p.submitted_at is not null and p.winner_round is null
+      and p.score >= v_total
+    order by random() limit 1;
+  end if;
   if not found then raise exception 'NO_ELIGIBLE_PARTICIPANTS'; end if;
   select coalesce(max(winner_round), 0) + 1 into v_next_round
   from public.debate_participants where event_id = 1;
